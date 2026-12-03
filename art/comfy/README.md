@@ -137,6 +137,11 @@ keeps the object to that shape. Comfy rounds cost $0, count toward
 - **Refine a pick, variants of a pick, refine shipped art** (sim-7bu.7):
   `img2img.json --ref <image> --refine refine|variants --refine-from <r3/v2 or
   asset path>` with the `--denoise`, `--steps` and `--cfg` the user chose.
+  For shipped art, the `<image>` comes from `artgen source --asset <path>`:
+  the asset's own full-size concept pick from its latest manifest entry
+  (recipe line, `source` field or `pick.json`), else the shipped PNG. A
+  recolour-derived asset refines its base's pick and re-applies the recolour
+  at produce. (`artgen ref-pick` is for new sprites: it picks a sibling.)
   The round's sheet shows the source next to the results. These rounds don't
   count toward `art.max_rounds`; they have their own `art.max_refine_rounds`
   in `.claude/workflow.yaml`.
