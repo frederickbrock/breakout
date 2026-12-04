@@ -89,7 +89,9 @@ jobs:
   # scripts/web-smoke.allow). Not a required check yet.
   web-smoke:
     needs: web
-    runs-on: ubuntu-latest
+    # Pinned: Playwright 1.55 can't install chromium on ubuntu-26.04 (ubuntu-latest).
+    # Unpin when a Playwright release supports 26.04 (bump the version and its cache key together).
+    runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
