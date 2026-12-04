@@ -8,6 +8,12 @@ Rust + Bevy 0.19 + Avian2D, one crate (`sim`). Web build (trunk) is primary, nat
 - Lint: `cargo clippy --all-targets -- -D warnings`
 - Run natively as an agent: `scripts/native-run.sh --label <issue-id>`, never a bare `cargo run`
 
+## The agent team
+
+The code team's agents live in `.claude/agents/` and their skills in
+`.claude/skills/` (paths in them are relative to the checkout root). They are
+part of the repo: change them through PRs like any other code.
+
 ## Beads (`br`)
 
 Issues live in `.beads/`. The team protocol is the `beads-queue` skill (stages,
