@@ -3,3 +3,7 @@
 /art/concepts
 # Sound pipeline review rounds (served at /audio/ by game-asset-web), like art/concepts
 /audio/concepts
+
+# Backups the agents leave next to edited agent/skill files
+.claude/**/*.bak-*
+.claude/**/__pycache__/
