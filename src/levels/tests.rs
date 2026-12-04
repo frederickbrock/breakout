@@ -61,43 +61,35 @@ fn the_fallback_board_is_seven_rows_of_random_with_six_power_ups() {
     );
 }
 
-/// A shipped galaxy: its `# Galaxy:` name and its levels' files and defs.
+/// A shipped galaxy: its name and its levels' files and defs.
 struct Galaxy {
     name: String,
     levels: Vec<(String, LevelDef)>,
 }
 
-/// `campaign.txt` split into galaxies at its `# Galaxy: <name>` comments,
-/// every level parsed with the real parser.
+/// `campaign.txt`'s galaxies (it has no manifest issues), every level
+/// parsed with the real parser.
 fn shipped_galaxies() -> Vec<Galaxy> {
-    let manifest = include_str!("../../assets/levels/campaign.txt");
-    let mut galaxies: Vec<Galaxy> = Vec::new();
-    for line in manifest.lines().map(str::trim) {
-        if let Some(name) = line.strip_prefix("# Galaxy:") {
-            galaxies.push(Galaxy {
-                name: name.trim().to_string(),
-                levels: Vec::new(),
-            });
-        } else if !line.is_empty() && !line.starts_with('#') {
-            let path = format!("assets/levels/{line}");
-            let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
-            let def = parse_level(&text).unwrap_or_else(|e| panic!("{path}: {e}"));
-            let galaxy = galaxies
-                .last_mut()
-                .unwrap_or_else(|| panic!("{line} is listed before any # Galaxy: comment"));
-            galaxy.levels.push((line.to_string(), def));
-        }
-    }
-    let listed: Vec<String> = galaxies
-        .iter()
-        .flat_map(|g| g.levels.iter().map(|(file, _)| file.clone()))
-        .collect();
-    assert_eq!(
-        listed,
-        parse_campaign(manifest).levels,
-        "the galaxy groups are the campaign"
-    );
-    galaxies
+    let campaign = parse_campaign(include_str!("../../assets/levels/campaign.txt"));
+    assert_eq!(campaign.issues, [], "the shipped manifest is clean");
+    campaign
+        .galaxies
+        .into_iter()
+        .map(|galaxy| Galaxy {
+            name: galaxy.name,
+            levels: galaxy
+                .levels
+                .into_iter()
+                .map(|file| {
+                    let path = format!("assets/levels/{file}");
+                    let text =
+                        std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
+                    let def = parse_level(&text).unwrap_or_else(|e| panic!("{path}: {e}"));
+                    (file, def)
+                })
+                .collect(),
+        })
+        .collect()
 }
 
 /// Deliberate negative space: at least 25% of the cells are empty, and some
@@ -285,7 +277,9 @@ fn without_a_level_the_run_uses_the_fallback() {
 #[test]
 fn a_changed_level_applies_at_the_next_run_not_mid_board() {
     let mut app = app_with_level(level("speed_factor: 1.0\ngrid:\nCC"));
-    app.insert_resource(CampaignLevels(vec![level("speed_factor: 2.0\ngrid:\nCCC")]));
+    app.insert_resource(CampaignLevels::single(vec![level(
+        "speed_factor: 2.0\ngrid:\nCCC",
+    )]));
     app.update();
     assert_eq!(count::<With<Brick>>(&mut app), 2, "not mid-board");
     assert_eq!(app.world().resource::<BallSpeed>().0, 400.0);
@@ -305,19 +299,49 @@ fn removing_the_campaign_falls_back_to_the_random_board() {
 
 #[test]
 fn without_a_campaign_the_fallback_is_the_only_level() {
-    assert_eq!(campaign_level(None, 0), Some(LevelDef::fallback()));
-    assert_eq!(campaign_level(None, 1), None);
-    let empty = CampaignLevels(vec![]);
-    assert_eq!(campaign_level(Some(&empty), 0), Some(LevelDef::fallback()));
-    assert_eq!(campaign_level(Some(&empty), 1), None);
+    let fallback = Some(CampaignSlot {
+        def: LevelDef::fallback(),
+        pos: LevelPos::default(),
+        galaxy: DEFAULT_GALAXY_NAME.into(),
+    });
+    assert_eq!(campaign_slot(None, 0), fallback);
+    assert_eq!(campaign_slot(None, 1), None);
+    let empty = CampaignLevels::single(vec![]);
+    assert!(empty.is_empty());
+    assert_eq!(campaign_slot(Some(&empty), 0), fallback);
+    assert_eq!(campaign_slot(Some(&empty), 1), None);
 }
 
 #[test]
-fn campaign_level_indexes_the_campaign_in_order() {
-    let a = level("name: A\ngrid:\nC");
-    let b = level("name: B\ngrid:\nT");
-    let campaign = CampaignLevels(vec![a.clone(), b.clone()]);
-    assert_eq!(campaign_level(Some(&campaign), 0), Some(a));
-    assert_eq!(campaign_level(Some(&campaign), 1), Some(b));
-    assert_eq!(campaign_level(Some(&campaign), 2), None);
+fn campaign_slot_locates_levels_within_their_galaxy() {
+    let (a, b, c) = (
+        level("name: A\ngrid:\nC"),
+        level("name: B\ngrid:\nT"),
+        level("name: C\ngrid:\nG"),
+    );
+    let campaign = CampaignLevels(vec![
+        GalaxyDef {
+            name: "Alpha".into(),
+            levels: vec![a.clone(), b.clone()],
+        },
+        GalaxyDef {
+            name: "Beta".into(),
+            levels: vec![c.clone()],
+        },
+    ]);
+    assert_eq!(campaign.len(), 3);
+    let slot = |index| campaign_slot(Some(&campaign), index);
+    let expect = |def: &LevelDef, galaxy, level, name: &str| {
+        Some(CampaignSlot {
+            def: def.clone(),
+            pos: LevelPos { galaxy, level },
+            galaxy: name.into(),
+        })
+    };
+    assert_eq!(slot(0), expect(&a, 0, 0, "Alpha"));
+    assert_eq!(slot(1), expect(&b, 0, 1, "Alpha"));
+    assert_eq!(slot(2), expect(&c, 1, 0, "Beta"));
+    assert_eq!(slot(3), None);
+    let names: Vec<&str> = campaign.levels().map(|d| d.name.as_str()).collect();
+    assert_eq!(names, ["A", "B", "C"]);
 }

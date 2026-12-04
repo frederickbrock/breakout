@@ -115,13 +115,14 @@ fn run_tuned(tuning: Tuning, levels: Option<Vec<crate::levels::LevelDef>>) -> Ap
     let mut app = launch_with(move |app| {
         app.insert_resource(tuning);
         if let Some(levels) = levels {
-            app.insert_resource(crate::levels::CampaignLevels(levels));
+            app.insert_resource(crate::levels::CampaignLevels::single(levels));
         }
     });
     app.world_mut()
         .resource_mut::<NextState<crate::game_state::AppState>>()
         .set(crate::game_state::AppState::InGame);
     app.update();
+    crate::test_support::skip_cards(&mut app);
     app
 }
 
@@ -275,13 +276,14 @@ fn run_with(tuning: Tuning, levels: Option<Vec<crate::levels::LevelDef>>) -> App
     let mut app = launch_with(move |app| {
         app.insert_resource(tuning);
         if let Some(levels) = levels {
-            app.insert_resource(crate::levels::CampaignLevels(levels));
+            app.insert_resource(crate::levels::CampaignLevels::single(levels));
         }
     });
     app.world_mut()
         .resource_mut::<NextState<crate::game_state::AppState>>()
         .set(crate::game_state::AppState::InGame);
     app.update();
+    crate::test_support::skip_cards(&mut app);
     app
 }
 

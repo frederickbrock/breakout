@@ -8,19 +8,64 @@ ball speed. The game reads it into a format-independent `LevelDef`
 
 - Level files: `assets/levels/*.level`.
 - The campaign manifest: `assets/levels/campaign.txt`, one level file name per
-  line, in play order. `#` starts a comment; blank lines are ignored.
+  line, in play order, grouped into galaxies (see [The manifest](#the-manifest)).
   The manifest exists because the web build can't list a directory: every level
   must be listed here.
-- A run plays the levels in manifest order; clearing one shows a ~2 s
-  `SECTOR NN // name` card and starts the next; clearing the last wins. A level
-  that fails to load is skipped (logged); with none valid the run plays the
-  built-in random board.
+- A run plays the galaxies in manifest order, and each galaxy's levels in
+  order. Entering a galaxy (at the start of a run, or after the previous
+  galaxy's last level) shows a ~2 s `GALAXY NN // NAME` card; every level then
+  shows a ~2 s `SECTOR NN // name` card, NN counting the levels of its galaxy.
+  Clearing the final galaxy's last level wins. A level that fails to load is
+  skipped (logged); with none valid the run plays the built-in random board.
 - The game has a built-in random board (7 rows × 10 of `?`, `powerups: 6`)
-  and falls back to it whenever there is no valid level.
+  and falls back to it whenever there is no valid level (it starts with no
+  cards).
 - The shipped campaign is the galaxy campaign: 25 planet levels in five
   galaxies of five (Milky Way, Andromeda, Triangulum, Large Magellanic Cloud,
-  Sombrero), each group under a `# Galaxy: <name>` comment in `campaign.txt`.
-  See [Galaxy campaign](#galaxy-campaign).
+  Sombrero). See [Galaxy campaign](#galaxy-campaign).
+
+## The manifest
+
+```
+# a comment
+galaxy: Milky Way
+01-milky-way-1-mercury.level
+01-milky-way-2-mars.level
+
+galaxy: Andromeda
+02-andromeda-1-vesper.level
+```
+
+- `galaxy: <Name>` opens a galaxy; every level file below it, up to the next
+  `galaxy:` line, is one of its levels.
+- Every other non-blank line is a level file name (in `assets/levels/`).
+  `#` starts a comment; blank lines are ignored.
+- A manifest with no `galaxy:` line is one galaxy named `Campaign`.
+- Problems are logged with their line (`levels/campaign.txt: line N: ...`) and
+  never stop the game:
+
+| Problem | What happens |
+|---|---|
+| A galaxy with no level files | `galaxy 'X' lists no levels; skipped` |
+| A level file above the first `galaxy:` line (when there are galaxy lines) | `'f.level' is listed before any galaxy: line; skipped` |
+| `galaxy:` with no name | logged; the galaxy is named `Galaxy NN` |
+| Every level of a galaxy fails to load | that galaxy is skipped (logged) |
+
+## Ball speed
+
+A level without `speed_factor:` plays at the galaxy's speed ramp
+(`speed_factor` in `src/ball.rs`). For level k (1-5) of galaxy g (1-5):
+
+```
+factor = min(speed_factor + galaxy_step × (g − 1) + ramp_step × (k − 1), ramp_max)
+speed  = speed_per_factor × factor          (world units per second)
+```
+
+All five values are in `assets/game.tuning.ron` (`ball:`), by default
+`speed_factor 1.8`, `galaxy_step 0.1`, `ramp_step 0.125`, `ramp_max 2.5` and
+`speed_per_factor 400`. So the Milky Way plays 720 → 920 u/s, Andromeda
+760 → 960, and Sombrero 880 → 1000 (the cap from its 4th level). A level's own
+`speed_factor:` overrides the ramp.
 
 On the web, trunk copies the whole `assets/` folder into `dist/`
 (`index.html`'s `copy-dir`), so `assets/levels/` ships with the build.
@@ -30,7 +75,7 @@ On the web, trunk copies the whole `assets/` folder into `dist/`
 ```
 # comments start with #
 name: Rainbow Bands
-speed_factor: 1.5      # optional; ball speed = 400 x factor; default ramps 1.8, 1.925, ... 2.5 per round
+speed_factor: 1.5      # optional; ball speed = 400 x factor; default: the galaxy's ramp (see Ball speed)
 powerups: 6            # optional; N extra random bricks get a power-up; default 0
 legend:                # optional; add or override symbols for this file
   k = titanium hits=4
@@ -48,7 +93,7 @@ Keys come before `grid:`, one `key: value` per line.
 | Key | Default | Meaning |
 |---|---|---|
 | `name` | the file name without extension | The level's name (shown in the log for now). |
-| `speed_factor` | the round's ramp value (`speed_factor(round)` in `src/ball.rs`): 1.8 in round 1, +0.125 per round, capped at 2.5 from round 7 | The ball's speed factor: the ball moves at 400 × factor world units per second (`speed_per_factor` in `assets/game.tuning.ron`), so round 1's 1.8 is 720, round 2's 1.925 is 770, the 2.5 cap is 1000, and `2.0` is 800. Setting it fixes this level's speed whatever its round. Must be a number greater than 0. It is independent of `GAME_SCALE`. There is no upper limit, but very high speeds can make the ball pass through bricks. |
+| `speed_factor` | the galaxy's ramp value ([Ball speed](#ball-speed)): 1.8 for the first galaxy's first level, +0.125 per level, +0.1 per galaxy, capped at 2.5 | The ball's speed factor: the ball moves at 400 × factor world units per second (`speed_per_factor` in `assets/game.tuning.ron`), so 1.8 is 720, 1.925 is 770, the 2.5 cap is 1000, and `2.0` is 800. Setting it fixes this level's speed wherever it sits in the campaign. Must be a number greater than 0. It is independent of `GAME_SCALE`. There is no upper limit, but very high speeds can make the ball pass through bricks. |
 | `powerups` | `0` | How many extra bricks drop a power-up (see below). A whole number, 0 or more. |
 
 Any other key is an error.

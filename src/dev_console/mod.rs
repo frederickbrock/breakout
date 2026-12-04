@@ -144,6 +144,7 @@ mod imp {
                             0.5..=4.0,
                         );
                         slider(ui, "ramp step", &mut t.ball.ramp_step, 0.0..=0.5);
+                        slider(ui, "galaxy step", &mut t.ball.galaxy_step, 0.0..=0.5);
                         slider(ui, "ramp max", &mut t.ball.ramp_max, 0.5..=5.0);
                         slider(
                             ui,

@@ -39,7 +39,8 @@ use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use crate::ball::{
-    BallSpeed, BALL_MIN_VERTICAL_FRACTION, BALL_SPEED_SCALE, SPEED_RAMP_MAX, SPEED_RAMP_STEP,
+    BallSpeed, BALL_MIN_VERTICAL_FRACTION, BALL_SPEED_SCALE, SPEED_GALAXY_STEP, SPEED_RAMP_MAX,
+    SPEED_RAMP_STEP,
 };
 use crate::bricks::{BrickClass, ExplosiveKind, FILL_WEIGHTS, REACTOR_BRICKS};
 use crate::controls::{FOLLOW_GAIN, MAX_FOLLOW_SPEED, MAX_GAP_PER_FRAME};
@@ -64,11 +65,15 @@ pub struct Tuning {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct BallTuning {
-    /// Speed factor of campaign round 1 when a level doesn't set
-    /// `speed_factor:`.
+    /// Speed factor of a galaxy's first level (of the first galaxy) when a
+    /// level doesn't set `speed_factor:`.
     pub speed_factor: f32,
-    /// Added to that factor for each later round (the speed ramp).
+    /// Added to that factor for each later level of the galaxy (the speed
+    /// ramp).
     pub ramp_step: f32,
+    /// Added to that factor for each earlier galaxy, so the ramp restarts a
+    /// little faster in each galaxy.
+    pub galaxy_step: f32,
     /// The ramp's highest factor.
     pub ramp_max: f32,
     /// World units/s per unit of speed factor.
@@ -84,6 +89,7 @@ impl Default for BallTuning {
         Self {
             speed_factor: BALL_SPEED_SCALE,
             ramp_step: SPEED_RAMP_STEP,
+            galaxy_step: SPEED_GALAXY_STEP,
             ramp_max: SPEED_RAMP_MAX,
             speed_per_factor: BallSpeed::PER_FACTOR,
             min_vertical_fraction: BALL_MIN_VERTICAL_FRACTION,

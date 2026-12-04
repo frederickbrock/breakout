@@ -40,7 +40,7 @@ One line per file; each module's details live in its own `//!` doc comment.
 - `src/web_splash.rs` — `WebSplashPlugin`: tells the web page's loading splash (`index.html`, `web/loader.js`) the menu is drawn.
 - `src/game_state.rs` — `AppState` / `PlayState` state machine, `GameOutcome` and the physics clock.
 - `src/run.rs` — starting and ending a run, `Score` / `Lives`, `RestartGame` and the HUD.
-- `src/campaign.rs` — campaign progression: `CurrentLevel`, the SECTOR card between levels (`PlayState::LevelClear`) and `LevelStarted`.
+- `src/campaign.rs` — campaign progression through galaxies: `CurrentLevel` / `CurrentPlace`, the GALAXY and SECTOR cards (`PlayState::LevelClear`) and `LevelStarted`.
 - `src/paddle.rs` — the paddle, its movement and its prong/field pieces; `PaddleMovementSet`.
 - `src/ball.rs` — ball movement rules, the serve, `BallApproach`, `BallSpeed` and `BALL_SPEED_SCALE`.
 - `src/collision.rs` — `on_ball_collision`, scoring, `BrickDamaged` / `BrickDestroyed`; `BallBounced` / `PaddleHit` for VFX.

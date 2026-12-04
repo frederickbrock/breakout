@@ -25,6 +25,7 @@ use crate::bricks::grid::Brick;
 use crate::campaign::{LevelCleared, LevelStarted};
 use crate::collision::BallCollisionSignals;
 use crate::game_state::{AppState, GameOutcome};
+use crate::levels::LevelPos;
 use crate::paddle::{Paddle, PADDLE_HEIGHT};
 use crate::run::{end_run, Lives};
 use crate::tuning::{BallTuning, Tuning};
@@ -38,20 +39,22 @@ pub(crate) const BALL_SPEED_SCALE: f32 = 1.8;
 /// times [`BALL_SPEED_SCALE`] (the one gameplay speed not scaled by
 /// `GAME_SCALE`), 720.
 pub(crate) const BALL_SPEED: f32 = BallSpeed::PER_FACTOR * BALL_SPEED_SCALE;
-/// The per-round speed ramp ([`speed_factor`]): round 1 plays at
-/// [`BALL_SPEED_SCALE`] (today's speed), each later round adds
-/// [`SPEED_RAMP_STEP`], up to [`SPEED_RAMP_MAX`]. The speed is
-/// [`BallSpeed::PER_FACTOR`] × factor. Tuning values for sim-a7k.3.
+/// The per-galaxy speed ramp ([`speed_factor`]): a galaxy's first level
+/// plays at [`BALL_SPEED_SCALE`] plus [`SPEED_GALAXY_STEP`] for each earlier
+/// galaxy, each later level of the galaxy adds [`SPEED_RAMP_STEP`], up to
+/// [`SPEED_RAMP_MAX`]. The speed is [`BallSpeed::PER_FACTOR`] × factor.
 pub(crate) const SPEED_RAMP_STEP: f32 = 0.125;
+pub(crate) const SPEED_GALAXY_STEP: f32 = 0.1;
 pub(crate) const SPEED_RAMP_MAX: f32 = 2.5;
 
-/// The default speed factor for campaign round `round` (counted from 1):
-/// `min(start + step × (round − 1), max)`, with the start factor, step and
-/// max from `Tuning.ball` (by default [`BALL_SPEED_SCALE`],
-/// [`SPEED_RAMP_STEP`] and [`SPEED_RAMP_MAX`]).
-pub(crate) fn speed_factor(round: usize, ball: &BallTuning) -> f32 {
-    let steps = round.saturating_sub(1) as f32;
-    (ball.speed_factor + ball.ramp_step * steps).min(ball.ramp_max)
+/// The default speed factor for the level at `pos` (galaxy g and level k,
+/// both 0-based here): `min(start + galaxy_step × g + ramp_step × k, max)`,
+/// with every term from `Tuning.ball` (by default [`BALL_SPEED_SCALE`],
+/// [`SPEED_GALAXY_STEP`], [`SPEED_RAMP_STEP`] and [`SPEED_RAMP_MAX`]). The
+/// one source of the ramp formula.
+pub(crate) fn speed_factor(pos: LevelPos, ball: &BallTuning) -> f32 {
+    (ball.speed_factor + ball.galaxy_step * pos.galaxy as f32 + ball.ramp_step * pos.level as f32)
+        .min(ball.ramp_max)
 }
 
 /// Gap between the anchored ball and the paddle, so the launch doesn't start
@@ -75,8 +78,8 @@ pub(crate) struct Ball;
 
 /// The ball's constant speed this round (world units/s), set whenever a
 /// board is spawned ([`BallSpeed::for_level`]): 400 × the level's optional
-/// `speed_factor`, or else the round's ramp value ([`speed_factor`]; round 1
-/// gives [`BALL_SPEED`]).
+/// `speed_factor`, or else its galaxy's ramp value ([`speed_factor`]; the
+/// first galaxy's first level gives [`BALL_SPEED`]).
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
 pub(crate) struct BallSpeed(pub(crate) f32);
 
@@ -97,18 +100,16 @@ impl BallSpeed {
         Self(Self::PER_FACTOR * factor)
     }
 
-    /// The speed for a level played as campaign round `round` (from 1): its
-    /// `speed_factor` if it sets one, else the round's ramp value
+    /// The speed for a level at campaign position `pos`: its
+    /// `speed_factor` if it sets one, else the ramp value
     /// ([`speed_factor`]), times `ball.speed_per_factor`. The one place a
     /// level's ball speed is computed.
     pub(crate) fn for_level(
         def: &crate::levels::LevelDef,
-        round: usize,
+        pos: LevelPos,
         ball: &BallTuning,
     ) -> Self {
-        let factor = def
-            .speed_factor
-            .unwrap_or_else(|| speed_factor(round, ball));
+        let factor = def.speed_factor.unwrap_or_else(|| speed_factor(pos, ball));
         Self(ball.speed_per_factor * factor)
     }
 }
