@@ -9,6 +9,7 @@ and moves the label on.
 - Start the art team: `agent-team up art` (needs `OPENROUTER_API_KEY` exported first)
 - Watch them: `agent-team attach` (Ctrl-b n / p to switch windows) · queue counts: `agent-team status`
 - Per-repo settings (gates, budgets, model, sizes): `.claude/workflow.yaml`
+- The code team's agents and skills: `.claude/agents/` and `.claude/skills/` (see *Where the agents live*)
 
 ---
 
@@ -334,6 +335,16 @@ Chromium. It checks that the game reaches the menu and starts a level with no
 console errors, panics or failed requests, and Pages only deploys if it
 passes. The tester runs the same check locally with `scripts/web-smoke.sh`
 (see `scripts/README.md`); it isn't a required check yet.
+
+**Where the agents live.** The code team's agents (pm, coder, reviewer,
+tester, pr-manager, analyst, planner, executor, spec-reviewer, orchestrator,
+initializer) are in `.claude/agents/`, and the skills they load
+(beads-queue, task-start, workflow-onboard, experiment-branch,
+stack-rust-bevy) are in `.claude/skills/`, so every clone and worktree has
+them. Paths inside them are relative to the checkout root (e.g.
+`.claude/skills/task-start/git-fetch-safe.sh`). Change them through a PR like
+any other code. Until the setup task removes them, a copy of the same name in
+`~/.claude/` takes precedence on the owner's machine.
 
 **Agent permissions.** `.claude/settings.json` is committed, so every
 worktree gets the same allowlist (cargo, trunk, br, git, `gh pr` without
