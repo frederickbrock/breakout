@@ -3,11 +3,12 @@ use crate::ball::{Anchored, Ball};
 use crate::bricks::grid::Brick;
 use crate::bricks::BrickCell;
 use crate::levels::parse_level;
+use crate::levels::GalaxyDef;
 use crate::menu::test_helpers::{press, texts};
 use crate::paddle::{Paddle, PADDLE_WIDTH};
 use crate::powerups::capsules::Capsule;
 use crate::powerups::{test_spawn_power_up, PowerUp, PowerUpBrick, PowerUpCollected, PowerUpKind};
-use crate::run::{Lives, Score, SectorText, STARTING_LIVES};
+use crate::run::{GalaxyText, Lives, Score, SectorText, STARTING_LIVES};
 use crate::test_support::*;
 use avian2d::prelude::LinearVelocity;
 
@@ -79,16 +80,83 @@ fn elapsed(app: &App) -> f32 {
         .elapsed_secs()
 }
 
-/// The shipped campaign's levels, read from `assets/levels/` in manifest order.
-fn shipped_campaign() -> Vec<LevelDef> {
-    crate::levels::parse_campaign(include_str!("../../assets/levels/campaign.txt"))
-        .levels
+/// The shipped campaign's galaxies, their levels read from `assets/levels/`
+/// in manifest order.
+fn shipped_campaign() -> CampaignLevels {
+    let manifest = crate::levels::parse_campaign(include_str!("../../assets/levels/campaign.txt"));
+    assert_eq!(manifest.issues, []);
+    CampaignLevels(
+        manifest
+            .galaxies
+            .iter()
+            .map(|g| GalaxyDef {
+                name: g.name.clone(),
+                levels: g
+                    .levels
+                    .iter()
+                    .map(|file| {
+                        let path = format!("assets/levels/{file}");
+                        level(
+                            &std::fs::read_to_string(&path)
+                                .unwrap_or_else(|e| panic!("{path}: {e}")),
+                        )
+                    })
+                    .collect(),
+            })
+            .collect(),
+    )
+}
+
+/// Two galaxies: Alpha (levels A1, A2) then Beta (B1), one brick each.
+fn two_galaxies() -> CampaignLevels {
+    CampaignLevels(vec![
+        GalaxyDef {
+            name: "Alpha".into(),
+            levels: vec![level("name: A1\ngrid:\nC"), level("name: A2\ngrid:\n.C")],
+        },
+        GalaxyDef {
+            name: "Beta Nebula".into(),
+            levels: vec![level("name: B1\ngrid:\n..C")],
+        },
+    ])
+}
+
+fn galaxy_hud(app: &mut App) -> String {
+    let world = app.world_mut();
+    world
+        .query_filtered::<&TextSpan, With<GalaxyText>>()
+        .single(world)
+        .expect("one galaxy span")
+        .0
+        .clone()
+}
+
+/// The text of the card on screen (exactly one).
+fn card_text(app: &mut App) -> String {
+    assert_eq!(count::<With<SectorCard>>(app), 1, "one card");
+    let texts = texts(app);
+    texts
         .iter()
-        .map(|file| {
-            let path = format!("assets/levels/{file}");
-            level(&std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}")))
-        })
-        .collect()
+        .find(|t| t.starts_with("GALAXY ") || t.starts_with("SECTOR "))
+        .unwrap_or_else(|| panic!("no card text in {texts:?}"))
+        .clone()
+}
+
+/// Updates until the card on screen changes; returns the new text, or
+/// `None` once play resumes with no card.
+fn next_card(app: &mut App) -> Option<String> {
+    let before = card_text(app);
+    for _ in 0..40 {
+        app.update();
+        if count::<With<SectorCard>>(app) == 0 {
+            return None;
+        }
+        let now = card_text(app);
+        if now != before {
+            return Some(now);
+        }
+    }
+    panic!("the card {before} never changed");
 }
 
 /// Like [`clear`], but every hit comes from above, so shield glass breaks
@@ -105,18 +173,50 @@ fn clear_from_above(app: &mut App) {
 }
 
 #[test]
-fn the_shipped_campaign_plays_every_planet_in_order_and_wins() {
-    let levels = shipped_campaign();
-    assert_eq!(levels.len(), 25);
-    let mut app = app_with_campaign(levels.clone());
-    for (next, def) in levels.iter().enumerate().skip(1) {
-        let card = format!("SECTOR {:02} // {}", next + 1, def.name);
+fn the_shipped_campaign_plays_every_planet_galaxy_by_galaxy_and_wins() {
+    let campaign = shipped_campaign();
+    let names: Vec<&str> = campaign.0.iter().map(|g| g.name.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "Milky Way",
+            "Andromeda",
+            "Triangulum",
+            "Large Magellanic Cloud",
+            "Sombrero"
+        ]
+    );
+    assert!(campaign.0.iter().all(|g| g.levels.len() == 5));
+    let order: Vec<(usize, usize, String, String)> = campaign
+        .0
+        .iter()
+        .enumerate()
+        .flat_map(|(g, galaxy)| {
+            galaxy
+                .levels
+                .iter()
+                .enumerate()
+                .map(move |(k, def)| (g, k, galaxy.name.clone(), def.name.clone()))
+        })
+        .collect();
+    let mut app = app_with_galaxies(campaign);
+    for (next, (g, k, galaxy, planet)) in order.iter().enumerate().skip(1) {
+        let sector = format!("SECTOR {:02} // {planet}", k + 1);
         clear_from_above(&mut app);
-        assert_eq!(play_state(&app), Some(PlayState::LevelClear), "{card}");
-        assert!(texts(&mut app).contains(&card), "{card}");
+        assert_eq!(play_state(&app), Some(PlayState::LevelClear), "{sector}");
+        if *k == 0 {
+            let card = format!("GALAXY {:02} // {}", g + 1, galaxy.to_uppercase());
+            assert_eq!(card_text(&mut app), card);
+            assert_eq!(next_card(&mut app), Some(sector.clone()));
+        } else {
+            assert_eq!(card_text(&mut app), sector);
+        }
         wait_out_card(&mut app);
         assert_eq!(current(&app), next);
-        assert!(count::<With<Brick>>(&mut app) > 0, "{card}: board spawned");
+        assert!(
+            count::<With<Brick>>(&mut app) > 0,
+            "{sector}: board spawned"
+        );
     }
     clear_from_above(&mut app);
     assert_eq!(app_state(&app), AppState::GameOver);
@@ -230,6 +330,7 @@ fn without_a_speed_factor_each_round_serves_faster() {
     assert_eq!(app_state(&app), AppState::GameOver);
     press(&mut app, "Play again");
     app.update();
+    skip_cards(&mut app);
     assert_eq!(current(&app), 0);
     let speed = served_speed(&mut app);
     assert!((speed - 720.0).abs() < 1e-2, "{speed}");
@@ -243,9 +344,11 @@ fn the_next_levels_reactors_are_equipped() {
     assert_eq!(count::<With<PowerUpBrick>>(&mut app), 1);
 }
 
-/// A fresh run of [`two_levels`]: level 1's board, counters reset, no card.
+/// A fresh run of [`two_levels`]: after its opening cards, level 1's
+/// board, counters reset, no card.
 fn assert_fresh_first_level(app: &mut App) {
     assert_eq!(app_state(app), AppState::InGame);
+    skip_cards(app);
     assert_eq!(current(app), 0);
     assert_eq!(cells(app), [BrickCell { row: 0, col: 0 }]);
     assert_eq!(app.world().resource::<Score>().0, 0);
@@ -302,6 +405,9 @@ fn abandoning_a_run_mid_card_leaves_nothing_pending() {
     assert_eq!(app_state(&app), AppState::MainMenu);
     press(&mut app, "Start");
     app.update();
+    // The new run's own opening cards, then level 1.
+    assert_eq!(card_text(&mut app), "GALAXY 01 // CAMPAIGN");
+    skip_cards(&mut app);
     assert_eq!(play_state(&app), Some(PlayState::Playing));
     assert!(app.world().get_resource::<LevelTransition>().is_none());
     for _ in 0..30 {
@@ -353,4 +459,120 @@ fn pausing_during_the_card_freezes_its_timer() {
 #[test]
 fn the_resume_button_returns_to_the_card() {
     pause_during_card(|app| tap(app, KeyCode::Escape), |app| press(app, "Resume"));
+}
+
+// ---- galaxies (sim-tce.2) ----
+
+#[test]
+fn a_run_opens_with_the_galaxy_card_then_sector_01_frozen() {
+    let mut app = launch();
+    app.insert_resource(two_galaxies());
+    app.world_mut()
+        .resource_mut::<NextState<AppState>>()
+        .set(AppState::InGame);
+    app.update();
+    app.update();
+    assert_eq!(play_state(&app), Some(PlayState::LevelClear));
+    assert!(physics_paused(&app));
+    assert_eq!(card_text(&mut app), "GALAXY 01 // ALPHA");
+    assert_eq!(cells(&mut app), [BrickCell { row: 0, col: 0 }], "board up");
+    assert_eq!(next_card(&mut app).as_deref(), Some("SECTOR 01 // A1"));
+    assert_eq!(play_state(&app), Some(PlayState::LevelClear));
+    assert_eq!(next_card(&mut app), None);
+    app.update();
+    assert_eq!(play_state(&app), Some(PlayState::Playing));
+    assert!(!physics_paused(&app));
+    assert_eq!(current(&app), 0);
+    assert_eq!(
+        cells(&mut app),
+        [BrickCell { row: 0, col: 0 }],
+        "not respawned"
+    );
+    assert_eq!(count::<(With<Ball>, With<Anchored>)>(&mut app), 1);
+    app.update();
+    assert_eq!(galaxy_hud(&mut app), "ALPHA");
+    assert_eq!(sector(&mut app), "01");
+}
+
+#[test]
+fn clearing_a_galaxys_last_level_shows_the_next_galaxy_card_then_its_sector_01() {
+    let mut app = app_with_galaxies(two_galaxies());
+    clear(&mut app);
+    assert_eq!(card_text(&mut app), "SECTOR 02 // A2");
+    wait_out_card(&mut app);
+    app.update();
+    assert_eq!(sector(&mut app), "02");
+    assert_eq!(galaxy_hud(&mut app), "ALPHA");
+
+    clear(&mut app);
+    assert_eq!(play_state(&app), Some(PlayState::LevelClear));
+    assert_eq!(card_text(&mut app), "GALAXY 02 // BETA NEBULA");
+    assert_eq!(count::<With<Brick>>(&mut app), 0);
+    let galaxy_updates = 1
+        + (0..40)
+            .take_while(|_| {
+                app.update();
+                card_text(&mut app).starts_with("GALAXY")
+            })
+            .count();
+    assert!((18..=22).contains(&galaxy_updates), "{galaxy_updates}");
+    assert_eq!(card_text(&mut app), "SECTOR 01 // B1");
+    assert_eq!(current(&app), 1, "level not started under the galaxy card");
+    wait_out_card(&mut app);
+    app.update();
+    assert_eq!(current(&app), 2);
+    assert_eq!(cells(&mut app), [BrickCell { row: 0, col: 2 }]);
+    assert_eq!(sector(&mut app), "01");
+    assert_eq!(galaxy_hud(&mut app), "BETA NEBULA");
+
+    clear(&mut app);
+    assert_eq!(app_state(&app), AppState::GameOver);
+    assert_eq!(
+        app.world().get_resource::<GameOutcome>(),
+        Some(&GameOutcome::Won)
+    );
+}
+
+#[test]
+fn each_galaxy_restarts_the_speed_ramp_a_step_faster() {
+    let mut app = app_with_galaxies(two_galaxies());
+    // Alpha 1: 720, Alpha 2: 770, Beta 1: 760 (1.8 + 0.1).
+    assert_eq!(app.world().resource::<BallSpeed>().0, 720.0);
+    clear(&mut app);
+    wait_out_card(&mut app);
+    assert!((app.world().resource::<BallSpeed>().0 - 770.0).abs() < 1e-3);
+    clear(&mut app);
+    skip_cards(&mut app);
+    assert!((app.world().resource::<BallSpeed>().0 - 760.0).abs() < 1e-3);
+}
+
+#[test]
+fn pausing_during_the_galaxy_card_freezes_it() {
+    let mut app = app_with_galaxies(two_galaxies());
+    clear(&mut app);
+    wait_out_card(&mut app);
+    clear(&mut app);
+    for _ in 0..5 {
+        app.update();
+    }
+    tap(&mut app, KeyCode::KeyP);
+    assert_eq!(play_state(&app), Some(PlayState::Paused));
+    let frozen = elapsed(&app);
+    for _ in 0..40 {
+        app.update();
+    }
+    assert_eq!(elapsed(&app), frozen);
+    assert_eq!(card_text(&mut app), "GALAXY 02 // BETA NEBULA");
+    tap(&mut app, KeyCode::KeyP);
+    assert_eq!(play_state(&app), Some(PlayState::LevelClear));
+    assert_eq!(next_card(&mut app).as_deref(), Some("SECTOR 01 // B1"));
+}
+
+#[test]
+fn the_fallback_board_starts_without_cards() {
+    let mut app = app();
+    assert_eq!(play_state(&app), Some(PlayState::Playing));
+    assert_eq!(count::<With<SectorCard>>(&mut app), 0);
+    app.update();
+    assert_eq!(galaxy_hud(&mut app), "CAMPAIGN");
 }

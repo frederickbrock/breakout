@@ -3,20 +3,25 @@
 //! [`start_run`] (on entering `AppState::InGame`, i.e. first launch and every
 //! restart) resets [`Score`] and [`Lives`] (to `Tuning.ball.lives`), sets the
 //! `BallSpeed` and builds the board from the campaign's first level
-//! ([`CampaignLevels`] via [`campaign_level`], else the built-in random
+//! ([`CampaignLevels`] via [`campaign_slot`], else the built-in random
 //! board, read fresh each run so an edited level applies at the next Start),
-//! resets `CurrentLevel` to 0, spawns the run's ball, paddle, bricks and HUD
-//! (all scoped to the run), and broadcasts [`RestartGame`] then
-//! `LevelStarted` for level 0; every other subsystem with state to reset
-//! observes those instead of being reset from here. [`end_run`] inserts the `GameOutcome`
+//! resets `CurrentLevel` / `CurrentPlace` to it, spawns the run's ball,
+//! paddle, bricks and HUD (all scoped to the run), broadcasts
+//! [`RestartGame`] then `LevelStarted` for level 0 (every other subsystem
+//! with state to reset observes those instead of being reset from here),
+//! and puts up the campaign's opening GALAXY / SECTOR cards
+//! (`campaign::show_intro_cards`). [`end_run`] inserts the `GameOutcome`
 //! and switches to `GameOver`; [`restart_from_game_over`] makes R a shortcut
 //! for Play again.
 //!
 //! The HUD is two blocks in the left side panel at [`HUD_X`]: an uppercase
 //! `SCORE\n` / `LIVES\n` label line, with the value in a `TextSpan` child
 //! (the [`ScoreText`] / [`LivesText`] markers sit on the span), and a
-//! `SECTOR\n` block (two-digit sector number, [`SectorText`]) at the top of
-//! the right panel at [`HUD_RIGHT_X`], with the power-up capsules below it.
+//! `SECTOR\n` block (two-digit sector number within the galaxy,
+//! [`SectorText`]) at the top of the right panel at [`HUD_RIGHT_X`], with the
+//! power-up capsules below it. A third left-panel block, `GALAXY\n`, shows
+//! the galaxy's name ([`GalaxyText`]) in a smaller font, wrapped to the
+//! block's width ([`galaxy_text_rect`]).
 //! [`update_hud`] keeps the values current. Each block sits on a dark backing plate
 //! ([`crate::plate`], sized by [`hud_plate_rect`] to fit a
 //! [`HUD_MAX_DIGITS`]-digit value) that comes and goes with the HUD.
@@ -24,12 +29,15 @@
 use avian2d::prelude::*;
 use bevy::prelude::*;
 use bevy::sprite::Anchor;
+use bevy::text::TextBounds;
 
 use crate::ball::{anchor_position, anchored, Ball, BallApproach, BallLook, BallSpeed, BALL_SIZE};
-use crate::campaign::{sector_number, spawn_board, CurrentLevel, LevelStarted};
+use crate::campaign::{
+    sector_number, show_intro_cards, spawn_board, CurrentLevel, CurrentPlace, LevelStarted,
+};
 use crate::collision::BallCollisionSignals;
-use crate::game_state::{AppState, GameOutcome};
-use crate::levels::{campaign_level, CampaignLevels, LevelDef};
+use crate::game_state::{AppState, GameOutcome, PlayState};
+use crate::levels::{campaign_slot, CampaignLevels, LevelDef, LevelPos};
 use crate::paddle::{paddle_field, prong, Paddle, PADDLE_HEIGHT, PADDLE_MARGIN_BOTTOM};
 use crate::plate::{BackingPlate, PLATE_PADDING, PLATE_Z};
 use crate::theme;
@@ -68,6 +76,16 @@ pub(crate) struct LivesText;
 #[derive(Component)]
 pub(crate) struct SectorText;
 
+/// The galaxy name's span in the left-panel GALAXY block.
+#[derive(Component)]
+pub(crate) struct GalaxyText;
+
+/// The galaxy name's font size: half the HUD's, so a long name wraps to at
+/// most [`HUD_GALAXY_LINES`] lines in the block's width.
+pub(crate) const HUD_GALAXY_FONT_SIZE: f32 = HUD_FONT_SIZE * 0.5;
+/// Lines the GALAXY block keeps room for (`LARGE / MAGELLANIC / CLOUD`).
+pub(crate) const HUD_GALAXY_LINES: usize = 3;
+
 #[derive(Resource, Default)]
 pub(crate) struct Score(pub(crate) i32);
 
@@ -84,32 +102,46 @@ pub(crate) struct RestartGame;
 
 /// Starts a fresh run: resets the counters this module owns and
 /// [`CurrentLevel`] to the first level, spawns the run's entities and the
-/// first level's board (via [`campaign_level`]: [`LevelDef::fallback`] when
+/// first level's board (via [`campaign_slot`]: [`LevelDef::fallback`] when
 /// there is no campaign; all scoped to [`AppState::InGame`], so leaving the
-/// run despawns them), then broadcasts [`RestartGame`] and
-/// [`LevelStarted`]` { index: 0 }` for every other subsystem.
+/// run despawns them), broadcasts [`RestartGame`] and
+/// [`LevelStarted`]` { index: 0 }` for every other subsystem, then shows the
+/// opening cards (a loaded campaign only).
 pub(crate) fn start_run(
     mut commands: Commands,
     (mut score, mut lives): (ResMut<Score>, ResMut<Lives>),
-    mut current: ResMut<CurrentLevel>,
+    (mut current, mut place): (ResMut<CurrentLevel>, ResMut<CurrentPlace>),
     mut signals: ResMut<BallCollisionSignals>,
     ball_look: Res<BallLook>,
     campaign: Option<Res<CampaignLevels>>,
-    (mut ball_speed, tuning): (ResMut<BallSpeed>, Res<Tuning>),
+    (mut ball_speed, tuning, mut next_play): (
+        ResMut<BallSpeed>,
+        Res<Tuning>,
+        ResMut<NextState<PlayState>>,
+    ),
 ) {
     score.0 = 0;
     lives.0 = tuning.ball.lives;
     current.0 = 0;
     *signals = BallCollisionSignals::default();
-    let mut def = campaign_level(campaign.as_deref(), 0).unwrap_or_else(LevelDef::fallback);
-    if campaign.as_deref().is_none_or(|c| c.0.is_empty()) {
+    let slot = campaign_slot(campaign.as_deref(), 0);
+    *place = slot.as_ref().map(CurrentPlace::of).unwrap_or_default();
+    let mut def = slot.map_or_else(LevelDef::fallback, |s| s.def);
+    if campaign.as_deref().is_none_or(|c| c.is_empty()) {
         // The built-in random board: its power-up count is tunable.
         def.extra_powerups = tuning.bricks.reactor_bricks;
     }
     spawn_run_entities(&mut commands, &ball_look, &tuning);
-    spawn_board(&mut commands, &def, 1, &mut ball_speed, &tuning);
+    spawn_board(
+        &mut commands,
+        &def,
+        LevelPos::default(),
+        &mut ball_speed,
+        &tuning,
+    );
     commands.trigger(RestartGame);
     commands.trigger(LevelStarted { index: 0 });
+    show_intro_cards(&mut commands, &mut next_play, campaign.as_deref());
 }
 
 /// The run's paddle (sized and weighted from `tuning`), ball and HUD (the
@@ -180,6 +212,55 @@ pub(crate) fn spawn_run_entities(commands: &mut Commands, ball_look: &BallLook, 
         PLAYFIELD_HEIGHT / 2.0 - HUD_MARGIN,
         SectorText,
     );
+    spawn_galaxy_block(
+        commands,
+        HUD_X,
+        PLAYFIELD_HEIGHT / 2.0 - HUD_MARGIN - 2.0 * HUD_BLOCK_SPACING,
+    );
+}
+
+/// The text area of the GALAXY block whose top-left is at (`x`, `y`): the
+/// label line and [`HUD_GALAXY_LINES`] lines of the name, as wide as the
+/// other blocks.
+pub(crate) fn galaxy_text_rect(x: f32, y: f32) -> Rect {
+    let width = hud_text_rect(x, y).width();
+    let height = HUD_LINE_HEIGHT + HUD_GALAXY_LINES as f32 * HUD_GALAXY_FONT_SIZE * 1.2;
+    Rect::new(x, y - height, x + width, y)
+}
+
+/// The GALAXY block: the label like [`spawn_hud_line`]'s, the galaxy's name
+/// ([`GalaxyText`], written by [`update_hud`]) in the smaller
+/// [`HUD_GALAXY_FONT_SIZE`], wrapped to [`galaxy_text_rect`]'s width, on a
+/// backing plate.
+fn spawn_galaxy_block(commands: &mut Commands, x: f32, y: f32) {
+    let text = galaxy_text_rect(x, y);
+    commands.spawn((
+        DespawnOnExit(AppState::InGame),
+        Text2d::new("GALAXY\n"),
+        TextFont {
+            font_size: FontSize::Px(HUD_FONT_SIZE),
+            ..default()
+        },
+        TextColor(theme::LABEL),
+        TextBounds::new_horizontal(text.width()),
+        Anchor::TOP_LEFT,
+        Transform::from_xyz(x, y, 1.0),
+        children![(
+            TextSpan::new(""),
+            TextFont {
+                font_size: FontSize::Px(HUD_GALAXY_FONT_SIZE),
+                ..default()
+            },
+            TextColor(theme::INK),
+            GalaxyText,
+        )],
+    ));
+    let plate = text.inflate(PLATE_PADDING);
+    commands.spawn((
+        DespawnOnExit(AppState::InGame),
+        BackingPlate { size: plate.size() },
+        Transform::from_translation(plate.center().extend(PLATE_Z)),
+    ));
 }
 
 /// The text area of the HUD block whose top-left is at (`x`, `y`): the
@@ -251,15 +332,16 @@ pub(crate) fn restart_from_game_over(
     }
 }
 
-/// The HUD value span marked `M` (and not the other two markers, so the
-/// three mutable queries are disjoint).
-type HudSpan<M, A, B> = (With<M>, Without<A>, Without<B>);
+/// The HUD value span marked `M` (and not the other three markers, so the
+/// four mutable queries are disjoint).
+type HudSpan<M, A, B, C> = (With<M>, Without<A>, Without<B>, Without<C>);
 
 pub(crate) fn update_hud(
-    (score, lives, current): (Res<Score>, Res<Lives>, Res<CurrentLevel>),
-    mut score_text: Query<&mut TextSpan, HudSpan<ScoreText, LivesText, SectorText>>,
-    mut lives_text: Query<&mut TextSpan, HudSpan<LivesText, ScoreText, SectorText>>,
-    mut sector_text: Query<&mut TextSpan, HudSpan<SectorText, ScoreText, LivesText>>,
+    (score, lives, place): (Res<Score>, Res<Lives>, Res<CurrentPlace>),
+    mut score_text: Query<&mut TextSpan, HudSpan<ScoreText, LivesText, SectorText, GalaxyText>>,
+    mut lives_text: Query<&mut TextSpan, HudSpan<LivesText, ScoreText, SectorText, GalaxyText>>,
+    mut sector_text: Query<&mut TextSpan, HudSpan<SectorText, ScoreText, LivesText, GalaxyText>>,
+    mut galaxy_text: Query<&mut TextSpan, HudSpan<GalaxyText, ScoreText, LivesText, SectorText>>,
 ) {
     if let Ok(mut text) = score_text.single_mut() {
         text.0 = score.0.to_string();
@@ -268,9 +350,17 @@ pub(crate) fn update_hud(
         text.0 = lives.0.to_string();
     }
     if let Ok(mut text) = sector_text.single_mut() {
-        let sector = sector_number(current.0);
+        let sector = sector_number(place.pos.level);
         if text.0 != sector {
             text.0 = sector;
+        }
+    }
+    if let Ok(mut text) = galaxy_text.single_mut() {
+        if place.is_changed() || text.0.is_empty() {
+            let galaxy = place.galaxy.to_uppercase();
+            if text.0 != galaxy {
+                text.0 = galaxy;
+            }
         }
     }
 }
