@@ -287,3 +287,40 @@ fn a_capsule_icon_follows_its_slots_effect_when_capsules_move_up() {
     // Super-Sizer ran out; slot 0 now shows the Collapse effect's icon.
     assert_eq!(icon_kinds(&mut app), [PowerUpKind::Collapse]);
 }
+
+/// The (width, height) of a 2D mesh's vertices.
+fn mesh_size(app: &App, handle: &Handle<Mesh>) -> Vec2 {
+    let mesh = app.world().resource::<Assets<Mesh>>().get(handle).unwrap();
+    let Some(bevy::mesh::VertexAttributeValues::Float32x3(points)) =
+        mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+    else {
+        panic!("2D mesh positions");
+    };
+    let (min, max) = points.iter().fold(
+        (Vec2::splat(f32::MAX), Vec2::splat(f32::MIN)),
+        |(lo, hi), p| (lo.min(Vec2::new(p[0], p[1])), hi.max(Vec2::new(p[0], p[1]))),
+    );
+    max - min
+}
+
+#[test]
+fn the_pill_and_its_outline_lie_horizontal_around_the_fill() {
+    let app = app();
+    let look = app.world().resource::<CapsuleLook>();
+    let (pill, outline) = (look.pill.clone(), look.outline.clone());
+    let pill = mesh_size(&app, &pill);
+    let outline = mesh_size(&app, &outline);
+    assert!(pill.x > pill.y, "pill {pill}");
+    assert!(outline.x > outline.y, "outline {outline}");
+    // The round ends are tessellated, so allow half a unit.
+    assert!((pill.x - PILL_WIDTH).abs() < 0.5, "pill {pill}");
+    assert!((pill.y - PILL_HEIGHT).abs() < 0.5, "pill {pill}");
+    assert!(
+        outline.x > pill.x && outline.y > pill.y,
+        "outline encloses the pill"
+    );
+    assert!(
+        pill.x >= FILL_WIDTH && pill.y >= FILL_HEIGHT,
+        "the pill holds the full fill"
+    );
+}

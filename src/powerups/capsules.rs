@@ -14,7 +14,8 @@
 //! - the power-up's icon ([`CapsuleIcon`] with the effect's
 //!   [`PowerUpIcon`] kind, skinned with that kind's capsule image by
 //!   `sprites`; it follows the slot's effect when capsules move up)
-//! - a pill-shaped gauge (light outline, dark pill, `Capsule2d` meshes) whose
+//! - a horizontal pill-shaped gauge (light outline, dark pill, `Capsule2d`
+//!   meshes turned a quarter, as `Capsule2d` extends along Y) whose
 //!   cyan fill drains from the left as time runs out
 //! - the seconds left, e.g. `6.2s`
 //!
@@ -193,7 +194,12 @@ fn make_capsule_look(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<ColorMaterial>>,
 ) {
-    let pill = |height: f32| Capsule2d::new(height / 2.0, PILL_WIDTH - PILL_HEIGHT);
+    // `Capsule2d` extends along Y; turn the mesh itself a quarter so the
+    // pill lies horizontal (rotating the entity would turn the fill too).
+    let pill = |height: f32| {
+        Mesh::from(Capsule2d::new(height / 2.0, PILL_WIDTH - PILL_HEIGHT))
+            .rotated_by(Quat::from_rotation_z(std::f32::consts::FRAC_PI_2))
+    };
     commands.insert_resource(CapsuleLook {
         outline: meshes.add(pill(PILL_HEIGHT + 2.0 * OUTLINE)),
         pill: meshes.add(pill(PILL_HEIGHT)),
