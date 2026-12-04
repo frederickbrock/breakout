@@ -1,13 +1,18 @@
 //! The asset side of levels: [`LevelLoader`] (`.level` files into
-//! [`LevelDef`]), [`CampaignLoader`] (`campaign.txt` into [`Campaign`]) and
-//! [`LevelsPlugin`], which loads the campaign at startup, loads every level
-//! it lists and keeps [`CampaignLevels`] in step with those assets.
+//! [`LevelDef`]), [`CampaignLoader`] (`campaign.txt` into [`Campaign`], its
+//! galaxies of level files) and [`LevelsPlugin`], which loads the campaign
+//! at startup, loads every level it lists and keeps [`CampaignLevels`] (the
+//! playable levels, grouped in their galaxies) in step with those assets.
+//! A manifest problem (an empty galaxy, a level before any `galaxy:` line,
+//! a nameless galaxy) is logged as a warning with its line and never fails
+//! the load.
 //!
 //! A loader error (a [`LevelError`](super::parse::LevelError)) is logged by
 //! Bevy as "Failed to load asset '<path>' ...: line L, column C: ...", and
 //! [`sync_campaign_levels`] then leaves that level out of [`CampaignLevels`]
-//! (skipped, with a warning); with no playable level left it removes the
-//! resource so runs play the built-in random board. Natively, saving a level
+//! (skipped, with a warning); a galaxy left with no playable level is
+//! skipped too, and with no playable level at all it removes the resource
+//! so runs play the built-in random board. Natively, saving a level
 //! file reloads it (Bevy's `file_watcher`) and the new version applies the
 //! next time that level starts.
 
@@ -16,7 +21,9 @@ use bevy::asset::{AssetLoadFailedEvent, AssetLoader, LoadContext};
 use bevy::platform::collections::HashSet;
 use bevy::prelude::*;
 
-use super::{parse_campaign, parse_level, Campaign, CampaignLevels, LevelDef};
+use super::{
+    parse_campaign, parse_level, Campaign, CampaignLevels, GalaxyDef, LevelDef, DEFAULT_GALAXY_NAME,
+};
 
 /// The campaign manifest, relative to `assets/`.
 const CAMPAIGN_PATH: &str = "levels/campaign.txt";
@@ -58,9 +65,10 @@ impl AssetLoader for LevelLoader {
     }
 }
 
-/// Loads the campaign manifest with [`parse_campaign`]. Bevy matches the
-/// extension after the file name's first dot, so `campaign.txt` is claimed
-/// as `txt` (no other plugin here loads `txt`).
+/// Loads the campaign manifest with [`parse_campaign`], warning about each
+/// [`CampaignIssue`](super::CampaignIssue) (it never fails on them). Bevy
+/// matches the extension after the file name's first dot, so `campaign.txt`
+/// is claimed as `txt` (no other plugin here loads `txt`).
 #[derive(Default, TypePath)]
 pub struct CampaignLoader;
 
@@ -73,11 +81,16 @@ impl AssetLoader for CampaignLoader {
         &self,
         reader: &mut dyn Reader,
         _settings: &(),
-        _load_context: &mut LoadContext<'_>,
+        load_context: &mut LoadContext<'_>,
     ) -> Result<Campaign, BevyError> {
         let mut bytes = Vec::new();
         reader.read_to_end(&mut bytes).await?;
-        Ok(parse_campaign(std::str::from_utf8(&bytes)?))
+        let campaign = parse_campaign(std::str::from_utf8(&bytes)?);
+        let path = load_context.path().path().display().to_string();
+        for issue in &campaign.issues {
+            warn!("{path}: {issue}");
+        }
+        Ok(campaign)
     }
 
     fn extensions(&self) -> &[&str] {
@@ -85,12 +98,23 @@ impl AssetLoader for CampaignLoader {
     }
 }
 
-/// The campaign, the levels it lists (in order) and the ones whose last
-/// load failed.
+/// One galaxy of the campaign: its name and how many of
+/// [`LevelHandles::levels`] (in order) are its levels.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct GalaxySlot {
+    pub(crate) name: String,
+    pub(crate) len: usize,
+}
+
+/// The campaign, the levels it lists (in order, galaxy by galaxy), how they
+/// group into galaxies and the ones whose last load failed.
 #[derive(Resource, Default)]
 pub(crate) struct LevelHandles {
     pub(crate) campaign: Handle<Campaign>,
     pub(crate) levels: Vec<Handle<LevelDef>>,
+    /// Consecutive runs of `levels`, one per galaxy. Empty: every level is
+    /// in one galaxy named [`DEFAULT_GALAXY_NAME`].
+    pub(crate) galaxies: Vec<GalaxySlot>,
     pub(crate) failed: HashSet<AssetId<LevelDef>>,
 }
 
@@ -133,27 +157,38 @@ pub(crate) fn follow_campaign(
     if !touched {
         return;
     }
-    let wanted: Vec<Handle<LevelDef>> = campaigns
+    let (wanted, galaxies): (Vec<Handle<LevelDef>>, Vec<GalaxySlot>) = campaigns
         .get(campaign)
         .map(|c| {
-            c.levels
-                .iter()
+            let wanted = c
+                .files()
                 .map(|file| server.load(format!("{LEVELS_DIR}/{file}")))
-                .collect()
+                .collect();
+            let galaxies = c
+                .galaxies
+                .iter()
+                .map(|g| GalaxySlot {
+                    name: g.name.clone(),
+                    len: g.levels.len(),
+                })
+                .collect();
+            (wanted, galaxies)
         })
         .unwrap_or_default();
     if wanted.is_empty() {
         warn!("{CAMPAIGN_PATH} lists no levels; playing the built-in random board");
     }
-    if handles.levels != wanted {
+    if handles.levels != wanted || handles.galaxies != galaxies {
         handles.levels = wanted;
+        handles.galaxies = galaxies;
     }
 }
 
-/// Rebuilds [`CampaignLevels`] from the campaign's levels, in order, whenever
-/// one loads, reloads or fails, or the campaign lists different levels. A
-/// level that failed to load is skipped; with none playable the resource is
-/// removed, so runs fall back to the random board. While a listed level is
+/// Rebuilds [`CampaignLevels`] from the campaign's levels, grouped in their
+/// galaxies, whenever one loads, reloads or fails, or the campaign lists
+/// different levels. A level that failed to load is skipped, and so is a
+/// galaxy left with none; with none playable the resource is removed, so
+/// runs fall back to the random board. While a listed level is
 /// still loading the resource is left alone, so a half-loaded campaign never
 /// starts at the wrong level.
 pub(crate) fn sync_campaign_levels(
@@ -196,17 +231,45 @@ pub(crate) fn sync_campaign_levels(
     if loading {
         return;
     }
-    let playable: Vec<LevelDef> = handles
-        .levels
-        .iter()
-        .filter(|h| !handles.failed.contains(&h.id()))
-        .filter_map(|h| levels.get(h.id()).cloned())
-        .collect();
-    if playable.is_empty() {
+    let slots = if handles.galaxies.is_empty() {
+        vec![GalaxySlot {
+            name: DEFAULT_GALAXY_NAME.into(),
+            len: handles.levels.len(),
+        }]
+    } else {
+        handles.galaxies.clone()
+    };
+    let mut rest = handles.levels.as_slice();
+    let mut galaxies = Vec::new();
+    for slot in slots {
+        let (own, after) = rest.split_at(slot.len.min(rest.len()));
+        rest = after;
+        let playable: Vec<LevelDef> = own
+            .iter()
+            .filter(|h| !handles.failed.contains(&h.id()))
+            .filter_map(|h| levels.get(h.id()).cloned())
+            .collect();
+        if playable.is_empty() {
+            if !own.is_empty() {
+                warn!("galaxy '{}' has no playable level; skipping it", slot.name);
+            }
+            continue;
+        }
+        galaxies.push(GalaxyDef {
+            name: slot.name,
+            levels: playable,
+        });
+    }
+    let campaign = CampaignLevels(galaxies);
+    if campaign.is_empty() {
         commands.remove_resource::<CampaignLevels>();
     } else {
-        info!("campaign ready: {} level(s)", playable.len());
-        commands.insert_resource(CampaignLevels(playable));
+        info!(
+            "campaign ready: {} level(s) in {} galaxy(ies)",
+            campaign.len(),
+            campaign.0.len()
+        );
+        commands.insert_resource(campaign);
     }
 }
 

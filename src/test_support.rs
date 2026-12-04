@@ -4,7 +4,8 @@
 //! renderer or scripting) in a fresh run, with a fixed 100 ms step per
 //! `update()` and keyboard input driven by hand via [`tap`] ([`launch`] stops
 //! on the main menu instead; [`app_with_level`] / [`app_with_campaign`]
-//! start a run of an injected level or campaign). There is no physics simulation: [`hit`] fakes a
+//! start a run of an injected level or campaign, [`app_with_galaxies`] of
+//! several galaxies, all past the opening cards: [`skip_cards`]). There is no physics simulation: [`hit`] fakes a
 //! ball contact with a brick by triggering `CollisionStart` exactly as Avian
 //! does, [`hit_moving`] also sets the ball's velocity, and [`brick_of`] finds
 //! a brick of a class. [`click`] left-clicks. Serve with
@@ -67,15 +68,39 @@ pub(crate) fn app_with_level(level: crate::levels::LevelDef) -> App {
 }
 
 /// A headless app in a fresh run of the campaign `levels` (injected as
-/// `CampaignLevels`; no files read).
+/// `CampaignLevels` as one galaxy; no files read), past its opening cards.
 pub(crate) fn app_with_campaign(levels: Vec<crate::levels::LevelDef>) -> App {
+    app_with_galaxies(crate::levels::CampaignLevels::single(levels))
+}
+
+/// A headless app in a fresh run of `campaign`, past its opening cards.
+pub(crate) fn app_with_galaxies(campaign: crate::levels::CampaignLevels) -> App {
     let mut app = launch();
-    app.insert_resource(crate::levels::CampaignLevels(levels));
+    app.insert_resource(campaign);
     app.world_mut()
         .resource_mut::<NextState<AppState>>()
         .set(AppState::InGame);
     app.update();
+    skip_cards(&mut app);
     app
+}
+
+/// Updates until no GALAXY / SECTOR card is pending and play has resumed
+/// (none: returns at once); returns how many updates that took. Panics if
+/// the cards never end.
+pub(crate) fn skip_cards(app: &mut App) -> usize {
+    for n in 0..=100 {
+        if app
+            .world()
+            .get_resource::<crate::campaign::LevelTransition>()
+            .is_none()
+            && play_state(app) == Some(PlayState::Playing)
+        {
+            return n;
+        }
+        app.update();
+    }
+    panic!("the cards never ended");
 }
 
 /// Presses and releases `key`, then runs one more frame so a state

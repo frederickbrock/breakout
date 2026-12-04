@@ -23,7 +23,7 @@ fn named(name: &str) -> LevelDef {
 fn current(app: &App) -> Option<&LevelDef> {
     app.world()
         .get_resource::<CampaignLevels>()
-        .and_then(|c| c.0.first())
+        .and_then(|c| c.levels().next())
 }
 
 /// Adds `def` as an asset and points the campaign's level at it.
@@ -87,7 +87,7 @@ fn clearing_the_campaign_level_removes_the_current_level() {
 fn names(app: &App) -> Option<Vec<String>> {
     app.world()
         .get_resource::<CampaignLevels>()
-        .map(|c| c.0.iter().map(|d| d.name.clone()).collect())
+        .map(|c| c.levels().map(|d| d.name.clone()).collect())
 }
 
 fn add(app: &mut App, def: LevelDef) -> Handle<LevelDef> {
@@ -129,4 +129,71 @@ fn a_level_still_loading_leaves_the_campaign_alone() {
     app.world_mut().resource_mut::<LevelHandles>().levels = vec![a, pending];
     app.update();
     assert_eq!(names(&app), None);
+}
+
+fn slot(name: &str, len: usize) -> GalaxySlot {
+    GalaxySlot {
+        name: name.into(),
+        len,
+    }
+}
+
+/// Each galaxy in the campaign: its name and its levels' names.
+fn galaxies(app: &App) -> Vec<(String, Vec<String>)> {
+    app.world()
+        .get_resource::<CampaignLevels>()
+        .map(|c| {
+            c.0.iter()
+                .map(|g| {
+                    let levels = g.levels.iter().map(|d| d.name.clone()).collect();
+                    (g.name.clone(), levels)
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+#[test]
+fn levels_are_grouped_into_their_galaxies_and_an_emptied_galaxy_is_skipped() {
+    let mut app = harness();
+    let a = add(&mut app, named("A"));
+    let b = add(&mut app, named("B"));
+    let c = add(&mut app, named("C"));
+    {
+        let mut handles = app.world_mut().resource_mut::<LevelHandles>();
+        handles.levels = vec![a, b, c.clone()];
+        handles.galaxies = vec![slot("Alpha", 2), slot("Beta", 1)];
+    }
+    app.update();
+    let both = vec![
+        ("Alpha".to_string(), vec!["A".to_string(), "B".to_string()]),
+        ("Beta".to_string(), vec!["C".to_string()]),
+    ];
+    assert_eq!(galaxies(&app), both);
+
+    // Beta's only level fails: Beta is skipped, Alpha plays on.
+    app.world_mut()
+        .write_message(AssetLoadFailedEvent::<LevelDef> {
+            id: c.id(),
+            path: "levels/c.level".into(),
+            error: AssetLoadError::AssetMetaReadError,
+        });
+    app.update();
+    assert_eq!(galaxies(&app), both[..1]);
+}
+
+#[test]
+fn without_galaxy_slots_every_level_is_one_campaign_galaxy() {
+    let mut app = harness();
+    let a = add(&mut app, named("A"));
+    let b = add(&mut app, named("B"));
+    app.world_mut().resource_mut::<LevelHandles>().levels = vec![a, b];
+    app.update();
+    assert_eq!(
+        galaxies(&app),
+        [(
+            DEFAULT_GALAXY_NAME.to_string(),
+            vec!["A".to_string(), "B".to_string()]
+        )]
+    );
 }

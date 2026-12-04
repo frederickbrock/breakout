@@ -2,12 +2,15 @@
 //! [`LevelDef`] or a [`LevelError`] with a 1-based line and column (columns
 //! count characters of the original line). Pure, so every rule is unit
 //! tested; `docs/levels.md` is the format reference. [`parse_campaign`] reads
-//! the manifest.
+//! the manifest into galaxies of level files, collecting any
+//! [`CampaignIssue`] instead of failing.
 
 use std::collections::HashMap;
 use std::fmt;
 
-use super::{Campaign, CellDef, ClassSpec, LevelDef, MAX_COLS, MAX_ROWS};
+use super::{
+    Campaign, CampaignGalaxy, CellDef, ClassSpec, LevelDef, DEFAULT_GALAXY_NAME, MAX_COLS, MAX_ROWS,
+};
 use crate::bricks::{BrickClass, ExplosiveKind};
 
 /// Why a level file was rejected, and where.
@@ -136,16 +139,116 @@ pub fn parse_level(text: &str) -> Result<LevelDef, LevelError> {
     Ok(def)
 }
 
-/// Reads the campaign manifest: one level file name per line, `#` comments
-/// and blank lines ignored.
+/// A problem in the campaign manifest. Never fatal: the loader logs it
+/// (`levels/campaign.txt: line N: ...`) and plays the rest.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CampaignIssue {
+    /// 1-based line of the manifest.
+    pub line: usize,
+    pub kind: CampaignIssueKind,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CampaignIssueKind {
+    /// A `galaxy:` section with no level files; it is skipped.
+    EmptyGalaxy(String),
+    /// A level file listed before the first `galaxy:` line (when the
+    /// manifest has galaxy lines); it is skipped.
+    LevelBeforeGalaxy(String),
+    /// `galaxy:` with nothing after it; the galaxy is named by its number.
+    MissingName,
+}
+
+impl fmt::Display for CampaignIssue {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "line {}: {}", self.line, self.kind)
+    }
+}
+
+impl fmt::Display for CampaignIssueKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::EmptyGalaxy(name) => write!(f, "galaxy '{name}' lists no levels; skipped"),
+            Self::LevelBeforeGalaxy(file) => {
+                write!(f, "'{file}' is listed before any galaxy: line; skipped")
+            }
+            Self::MissingName => write!(f, "galaxy: line without a name"),
+        }
+    }
+}
+
+/// Reads the campaign manifest: `galaxy: <Name>` lines open a galaxy, every
+/// other line is a level file name of the galaxy above it; `#` comments and
+/// blank lines are ignored. Without any `galaxy:` line every file belongs to
+/// one galaxy named [`DEFAULT_GALAXY_NAME`]. Problems (an empty galaxy, a
+/// file before the first galaxy line, a nameless galaxy) are collected in
+/// [`Campaign::issues`], sorted by line, and never fail the parse.
 pub fn parse_campaign(text: &str) -> Campaign {
-    let levels = text
-        .lines()
-        .map(|line| line.find('#').map_or(line, |i| &line[..i]).trim())
-        .filter(|line| !line.is_empty())
-        .map(String::from)
-        .collect();
-    Campaign { levels }
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    // Each galaxy with the line it opened on.
+    let mut galaxies: Vec<(usize, CampaignGalaxy)> = Vec::new();
+    let mut loose: Vec<(usize, String)> = Vec::new();
+    let mut issues = Vec::new();
+    for (idx, raw) in text.lines().enumerate() {
+        let line = idx + 1;
+        let content = raw.find('#').map_or(raw, |i| &raw[..i]).trim();
+        if content.is_empty() {
+            continue;
+        }
+        if let Some(name) = content.strip_prefix("galaxy:") {
+            let mut name = name.trim().to_string();
+            if name.is_empty() {
+                issues.push(CampaignIssue {
+                    line,
+                    kind: CampaignIssueKind::MissingName,
+                });
+                name = format!("Galaxy {:02}", galaxies.len() + 1);
+            }
+            galaxies.push((
+                line,
+                CampaignGalaxy {
+                    name,
+                    levels: Vec::new(),
+                },
+            ));
+        } else if let Some((_, galaxy)) = galaxies.last_mut() {
+            galaxy.levels.push(content.to_string());
+        } else {
+            loose.push((line, content.to_string()));
+        }
+    }
+    if galaxies.is_empty() {
+        let levels: Vec<String> = loose.into_iter().map(|(_, file)| file).collect();
+        let galaxies = if levels.is_empty() {
+            Vec::new()
+        } else {
+            vec![CampaignGalaxy {
+                name: DEFAULT_GALAXY_NAME.into(),
+                levels,
+            }]
+        };
+        return Campaign { galaxies, issues };
+    }
+    issues.extend(loose.into_iter().map(|(line, file)| CampaignIssue {
+        line,
+        kind: CampaignIssueKind::LevelBeforeGalaxy(file),
+    }));
+    let mut kept = Vec::new();
+    for (line, galaxy) in galaxies {
+        if galaxy.levels.is_empty() {
+            issues.push(CampaignIssue {
+                line,
+                kind: CampaignIssueKind::EmptyGalaxy(galaxy.name),
+            });
+        } else {
+            kept.push(galaxy);
+        }
+    }
+    issues.sort_by_key(|issue| issue.line);
+    Campaign {
+        galaxies: kept,
+        issues,
+    }
 }
 
 /// The line being parsed, for error positions.
