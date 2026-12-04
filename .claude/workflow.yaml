@@ -6,7 +6,7 @@ trunk: master                  # default PR base; experiment epics override via 
 gates:
   spec_approval: true          # always true
   findings_to_human: false     # reviewer/tester ask the user before bouncing
-  approve_before_test: true
+  approve_before_test: false         # reviewer pass → stage:test without asking (user, 2026-12-04)
   merge: auto                  # human | auto  (master protection: no required review; required checks native + web, test once green)
 max_bounces: 2
 beads:
