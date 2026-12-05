@@ -29,6 +29,8 @@ bevy_mod_scripting = { version = "0.21.0", features = ["lua54"] }
 # The native dev console (src/dev_console/, feature `dev`, debug builds only):
 # egui sliders over `Tuning`. bevy_egui 0.42 targets bevy 0.19 (0.43 is an rc).
 bevy_egui = { version = "0.42", optional = true, default-features = false, features = ["render", "default_fonts"] }
+# Where the native save file lives (src/progress.rs): the OS data directory.
+directories = "6"
 
 # Browser (wasm32) build. avian2d's default `parallel` feature pulls rayon +
 # bevy/multi_threaded, which do not build on wasm32-unknown-unknown, so we
@@ -39,8 +41,9 @@ bevy_egui = { version = "0.42", optional = true, default-features = false, featu
 avian2d = { version = "0.7.0", default-features = false, features = ["2d", "f32", "parry-f32", "debug-plugin", "xpbd_joints", "bevy_scene", "bevy_picking"] }
 bevy = { version = "0.19.1", features = ["webgl2"] }
 getrandom = { version = "0.4", features = ["wasm_js"] }
-# The loading-splash hand-over (src/web_splash.rs) dispatches a DOM event.
-web-sys = { version = "0.3", features = ["Window", "Event", "EventTarget"] }
+# The loading-splash hand-over (src/web_splash.rs) dispatches a DOM event;
+# saved progress (src/progress.rs) lives in localStorage.
+web-sys = { version = "0.3", features = ["Window", "Event", "EventTarget", "Storage"] }
 
 # Size-tuned profile for the web build only: index.html points trunk's
 # `--release` build at it (`data-cargo-profile-release`), so native
