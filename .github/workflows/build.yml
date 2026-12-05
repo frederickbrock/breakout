@@ -55,6 +55,9 @@ jobs:
       # The committed agent settings parse, and the Bash guard hook blocks
       # what it should (stdlib Python; see .claude/hooks/).
       - run: python3 -m unittest discover -s .claude/hooks -p 'test_*.py'
+      # The agent-team launcher (tools/agent-team/); shellcheck ships on the runner.
+      - name: shellcheck agent-team
+        run: find tools/agent-team -type f -print0 | xargs -0 shellcheck
       # artgen / asset_web unit tests: offline, no API key; uv supplies
       # Pillow (artgen's only dependency, see its PEP 723 header).
       - uses: astral-sh/setup-uv@v6
