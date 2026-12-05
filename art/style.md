@@ -242,6 +242,24 @@ rules elsewhere in this guide apply to sprites and backgrounds; UI art follows t
 - Keep colour in flat fills and accents so the skin can be recoloured per galaxy; no
   baked-in gradients.
 
+### 9-slice frames
+
+Panels, buttons and plates are 9-slice images: four insets cut the frame into fixed
+corners, sides that stretch along one axis and a centre that stretches both ways
+(contract and checks: the art-pipeline skill, *9-slice frames*).
+
+- **Authored at 2×.** Insets are even numbers of 2× pixels; the game shows them at half size.
+- **Line art and ornaments only inside the insets.** Nothing decorative crosses into the
+  stretched sides' middle or the centre.
+- **Flat or transparent centre.**
+- **No gradient or lighting across a stretch axis**, in the sides or the centre.
+- **Tiled sides repeat seamlessly** (rivets, hatching); plain sides are stretched instead.
+- **Frames touch the image edges.** The sprite margin / isolation rule doesn't apply; the
+  image is its exact size, never trimmed, transparent outside the frame.
+- **UI line weight 3 logical px**, i.e. **6 px in the 2× source** (today's button border).
+- **Neutral or greyscale frames** that the skin tints in the game, so a galaxy recolour is data.
+- **Glows are rendered by the game** (focus glow, neon edges), never painted into the frame.
+
 ## Do / Don't
 
 **Do**

@@ -97,10 +97,40 @@ user always looks in one place), else `--concepts-dir`, else `./art/concepts`.
 | `sheet --issue ID` | rebuild `<ID>/index.html` |
 | `pick --issue ID rN/vK [--note]` | record the pick (highlighted on the sheet) |
 | `cost --issue ID` | `rounds` (count toward `max_rounds`), `refine_rounds` (toward `max_refine_rounds`), total spend |
-| `process IN OUT [--bg flood\|key\|none] [--key-color #ff00ff] [--tolerance 40] [--trim] [--size WxH] [--fit contain\|cover\|stretch] [--pixel]` | background removal → trim → exact size |
+| `process IN OUT [--bg flood\|key\|none] [--key-color #ff00ff] [--tolerance 40] [--trim] [--size WxH] [--fit contain\|cover\|stretch] [--pixel] [--slice L,T,R,B]` | background removal → trim → exact size; with `--slice` (a 9-slice frame): no `--trim` allowed, insets that don't fit are rejected, an odd width/height is padded to even by repeating the centre's middle column/row (edges and insets stay exact) |
 | `recolor IN OUT --color #hex [--strength 0-1]` | colour variants from one base sprite |
 | `pack OUT FRAME... [--cols N] [--padding P]` | grid sheet + `OUT.json` with the matching `TextureAtlasLayout::from_grid` call |
-| `verify FILE [--size WxH] [--alpha] [--max-kb K]` | exit 1 + problems list if it fails the contract |
+| `verify FILE [--size WxH] [--alpha] [--max-kb K] [--slice L,T,R,B [--tile-sides]]` | exit 1 + problems list if it fails the contract; `--slice` adds the 9-slice checks, each problem prefixed with its name (see *9-slice frames*) |
+| `slice-preview IMG --slice L,T,R,B [--tile-sides] [--out PNG]` | one contact sheet of the frame as the game's slicer draws it: 240×56 (button), 300×500 (panel), 600×120 (card) logical px × UiScale 1.0 / 1.25 / 1.5, `max_corner_scale` 0.5; default `<concepts>/_slice/<stem>.png` (on game-asset-web under `/visual/_slice/`) |
+
+### 9-slice frames (UI panels, buttons, plates)
+
+A 9-slice image is cut into 3×3 parts by four insets (`L,T,R,B`, image px):
+the corners stay fixed, the sides stretch along one axis, the centre both ways,
+so one small frame skins a node of any size. The contract (engine side: Bevy's
+`TextureSlicer` with `max_corner_scale = 0.5`):
+
+| Item | Rule |
+|---|---|
+| Authoring scale | **2×**: insets in 2× px; corners show at 1× logical size |
+| Size limit | `image size × 0.5 ≤` the smallest node it skins (a 56-px button → frame ≤ 112 px tall) |
+| Insets | all four sides, multiples of 2 (button ~16, panel ~32); line art and ornaments only inside them |
+| Min node size | `(L + R, T + B) × 0.5` logical px |
+| Centre | flat colour or transparent; no gradient or texture across a stretch axis (`Stretch`) |
+| Sides | `Stretch` for plain lines; `Tile` only for a seamless repeating pattern (verify/preview `--tile-sides`) |
+| Size | exact pixels, never trimmed; frames touch the image edges; transparent outside the frame |
+| Look check | `slice-preview` at the three sizes × UiScale 1.0 / 1.25 / 1.5 |
+| Insets live in | the game's skin data, and in the asset's manifest entry as `slice = [l, t, r, b]` |
+
+`verify --slice` checks, by name:
+- **insets**: the image is larger than `L + R` by `T + B` (otherwise the only problem reported);
+- **even**: width, height and every inset are even (2× authoring);
+- **centre**: the centre is uniform, i.e. the std dev of its premultiplied RGBA ≤ 4.0 (0–255; noise passes, a gradient doesn't; transparent pixels count as equal);
+- **sides**: each side strip is uniform along its stretch axis (every row of the top/bottom strips, every column of the left/right ones, same 4.0 limit); skipped with `--tile-sides`;
+- **corners**: every corner region holds at least one opaque (alpha ≥ 250) pixel.
+
+Producing a frame: `process --bg none --slice L,T,R,B` (plus `--size` to the 2× target),
+then `verify --slice`, then `slice-preview` for the pick step; record `slice` in the manifest.
 
 ### ComfyUI backend (`--backend comfy`)
 
@@ -442,7 +472,11 @@ source = "r2/v3"
 model = "google/gemini-2.5-flash-image"   # or comfy:<workflow stem>; also record the workflow file + seed
 prompt_file = "art/prompts/sim-abc-r2.txt"   # copied from the concept round
 processing = ["process --bg key --trim --size 128x24"]
+# slice = [16, 16, 16, 16]   # optional, 9-slice frames only: insets l, t, r, b in image px
 ```
+
+`slice` (optional) marks a 9-slice frame and holds its insets, the same values the
+game's skin uses; `verify --slice` must pass with them.
 
 The prompt file of the picked round is copied into `art/prompts/` so the
 asset can be regenerated without the (gitignored) concepts dir.

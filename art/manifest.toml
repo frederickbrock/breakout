@@ -1,3 +1,9 @@
+# Shipped art: one [[asset]] per set of files (see the art-pipeline skill, *Manifest*).
+# Fields: id, issue, files, source, model, prompt_file, processing; optional:
+#   slice = [l, t, r, b]   9-slice frames only: the insets in image px (2x authoring),
+#                          the same values the game's skin uses; `artgen verify --slice`
+#                          must pass with them.
+
 [[asset]]
 id = "bricks-steelbreak"
 issue = "sim-rdl.5.1"
