@@ -101,7 +101,10 @@ fn settings_screen_and_back_via_button_or_esc() {
     assert!(physics_paused(&app));
     let shown = texts(&mut app);
     assert!(shown.contains(&"Settings".to_string()));
-    assert_eq!(button_labels(&mut app), ["Paddle control: Mouse", "Back"]);
+    assert_eq!(
+        button_labels(&mut app),
+        ["Paddle control: Mouse", "Reset progress", "Back"]
+    );
 
     tap(&mut app, KeyCode::Escape);
     assert_eq!(app_state(&app), AppState::MainMenu);
@@ -110,6 +113,7 @@ fn settings_screen_and_back_via_button_or_esc() {
     tap(&mut app, KeyCode::KeyS);
     tap(&mut app, KeyCode::Space);
     assert_eq!(app_state(&app), AppState::Settings);
+    tap(&mut app, KeyCode::ArrowDown);
     tap(&mut app, KeyCode::ArrowDown);
     tap(&mut app, KeyCode::Enter);
     assert_eq!(app_state(&app), AppState::MainMenu);
@@ -129,13 +133,16 @@ fn the_paddle_control_button_toggles_mouse_and_keyboard() {
     assert_eq!(paddle(&app), PaddleControl::Keyboard);
     assert_eq!(
         button_labels(&mut app),
-        ["Paddle control: Keyboard", "Back"]
+        ["Paddle control: Keyboard", "Reset progress", "Back"]
     );
     assert_eq!(app_state(&app), AppState::Settings);
 
     press(&mut app, "Paddle control: Keyboard");
     assert_eq!(paddle(&app), PaddleControl::Mouse);
-    assert_eq!(button_labels(&mut app), ["Paddle control: Mouse", "Back"]);
+    assert_eq!(
+        button_labels(&mut app),
+        ["Paddle control: Mouse", "Reset progress", "Back"]
+    );
 
     // The choice survives leaving and re-entering Settings.
     tap(&mut app, KeyCode::Space);
@@ -143,7 +150,7 @@ fn the_paddle_control_button_toggles_mouse_and_keyboard() {
     press(&mut app, "Settings");
     assert_eq!(
         button_labels(&mut app),
-        ["Paddle control: Keyboard", "Back"]
+        ["Paddle control: Keyboard", "Reset progress", "Back"]
     );
 }
 

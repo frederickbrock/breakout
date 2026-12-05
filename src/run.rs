@@ -37,9 +37,10 @@ use crate::campaign::{
 };
 use crate::collision::BallCollisionSignals;
 use crate::game_state::{AppState, GameOutcome, PlayState};
-use crate::levels::{campaign_slot, CampaignLevels, LevelDef, LevelPos};
+use crate::levels::{campaign_slot, CampaignLevels, LevelDef};
 use crate::paddle::{paddle_field, prong, Paddle, PADDLE_HEIGHT, PADDLE_MARGIN_BOTTOM};
 use crate::plate::{BackingPlate, PLATE_PADDING, PLATE_Z};
+use crate::progress::{start_index, Checkpoint};
 use crate::theme;
 use crate::tuning::Tuning;
 use crate::world::{GAME_SCALE, PLAYFIELD_HEIGHT, PLAYFIELD_WIDTH, WORLD_WIDTH};
@@ -113,7 +114,7 @@ pub(crate) fn start_run(
     (mut current, mut place): (ResMut<CurrentLevel>, ResMut<CurrentPlace>),
     mut signals: ResMut<BallCollisionSignals>,
     ball_look: Res<BallLook>,
-    campaign: Option<Res<CampaignLevels>>,
+    (campaign, checkpoint): (Option<Res<CampaignLevels>>, Res<Checkpoint>),
     (mut ball_speed, tuning, mut next_play): (
         ResMut<BallSpeed>,
         Res<Tuning>,
@@ -122,26 +123,22 @@ pub(crate) fn start_run(
 ) {
     score.0 = 0;
     lives.0 = tuning.ball.lives;
-    current.0 = 0;
+    let start = start_index(&checkpoint, campaign.as_deref());
+    current.0 = start;
     *signals = BallCollisionSignals::default();
-    let slot = campaign_slot(campaign.as_deref(), 0);
+    let slot = campaign_slot(campaign.as_deref(), start);
     *place = slot.as_ref().map(CurrentPlace::of).unwrap_or_default();
+    let pos = slot.as_ref().map(|s| s.pos).unwrap_or_default();
     let mut def = slot.map_or_else(LevelDef::fallback, |s| s.def);
     if campaign.as_deref().is_none_or(|c| c.is_empty()) {
         // The built-in random board: its power-up count is tunable.
         def.extra_powerups = tuning.bricks.reactor_bricks;
     }
     spawn_run_entities(&mut commands, &ball_look, &tuning);
-    spawn_board(
-        &mut commands,
-        &def,
-        LevelPos::default(),
-        &mut ball_speed,
-        &tuning,
-    );
+    spawn_board(&mut commands, &def, pos, &mut ball_speed, &tuning);
     commands.trigger(RestartGame);
-    commands.trigger(LevelStarted { index: 0 });
-    show_intro_cards(&mut commands, &mut next_play, campaign.as_deref());
+    commands.trigger(LevelStarted { index: start });
+    show_intro_cards(&mut commands, &mut next_play, campaign.as_deref(), start);
 }
 
 /// The run's paddle (sized and weighted from `tuning`), ball and HUD (the

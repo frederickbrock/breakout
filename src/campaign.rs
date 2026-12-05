@@ -4,7 +4,8 @@
 //! [`CurrentLevel`] is the 0-based index of the level in play, counted
 //! across galaxies; [`CurrentPlace`] is where that level sits (its galaxy
 //! and its place in it) and the galaxy's name, for the HUD. `start_run`
-//! resets both to the first level. When `ball_movement` sees the last brick
+//! resets both to the run's first level: level 1 of the checkpoint galaxy
+//! (`crate::progress`). When `ball_movement` sees the last brick
 //! go it triggers [`LevelCleared`], and [`on_level_cleared`] decides: after
 //! the final galaxy's last level (see `levels::campaign_slot`) it ends the
 //! run as won; otherwise it puts up the cards for the next level, stores it
@@ -71,7 +72,8 @@ impl CurrentPlace {
 #[derive(Event)]
 pub(crate) struct LevelCleared;
 
-/// Per-level reset broadcast: fired by `start_run` for level 0 (after
+/// Per-level reset broadcast: fired by `start_run` for the run's first
+/// level (after
 /// `RestartGame`) and by [`advance_after_card`] for each later level, after
 /// the new board's spawns are queued. Unlike `RestartGame` it keeps score and
 /// lives.
@@ -214,19 +216,21 @@ fn show_cards(
     next_play.set(PlayState::LevelClear);
 }
 
-/// The opening cards of a run of a loaded campaign (its first galaxy's
-/// GALAXY and SECTOR cards, over the board `start_run` spawned). Without a
-/// campaign the fallback board starts straight away.
+/// The opening cards of a run of a loaded campaign that starts at campaign
+/// index `start` (its galaxy's GALAXY and SECTOR cards, over the board
+/// `start_run` spawned). Without a campaign the fallback board starts
+/// straight away.
 pub(crate) fn show_intro_cards(
     commands: &mut Commands,
     next_play: &mut NextState<PlayState>,
     campaign: Option<&CampaignLevels>,
+    start: usize,
 ) {
     if campaign.is_none_or(CampaignLevels::is_empty) {
         return;
     }
-    if let Some(slot) = campaign_slot(campaign, 0) {
-        show_cards(commands, next_play, 0, slot, true);
+    if let Some(slot) = campaign_slot(campaign, start) {
+        show_cards(commands, next_play, start, slot, true);
     }
 }
 
