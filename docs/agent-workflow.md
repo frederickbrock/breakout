@@ -5,8 +5,12 @@ and where **you** step in. Everything runs on one shared beads (`br`) queue;
 each agent only picks up issues carrying its `stage:*` label, does its step,
 and moves the label on.
 
+- The launcher ships in the repo: `tools/agent-team/agent-team`. Run it by that path from any
+  checkout, or put `tools/agent-team` on your `PATH` (e.g.
+  `ln -s "$PWD/tools/agent-team/agent-team" ~/.local/bin/agent-team`) to type `agent-team`
 - Start the code team: `agent-team up` (or `agent-team up pm coder` to start small)
-- Start the art team: `agent-team up art` (needs `OPENROUTER_API_KEY` exported first)
+- Start the art team: `agent-team up art` (needs `OPENROUTER_API_KEY`: exported, or a line
+  `OPENROUTER_API_KEY=...` in `~/.config/openrouter.env`, or the file `$OPENROUTER_ENV_FILE` names)
 - Watch them: `agent-team attach` (Ctrl-b n / p to switch windows) · queue counts: `agent-team status`
 - Per-repo settings (gates, budgets, model, sizes): `.claude/workflow.yaml`
 - The agents and skills (code and art team): `.claude/agents/` and `.claude/skills/` (see *Where the agents live*)
@@ -307,8 +311,8 @@ on native). Approve that early so asset PRs have somewhere to land.
 ## 6. Quick reference
 
 ```bash
-# start / stop
-export OPENROUTER_API_KEY=...          # before starting the art team
+# start / stop (agent-team = tools/agent-team/agent-team, or on your PATH)
+export OPENROUTER_API_KEY=...          # art team only; or keep it in ~/.config/openrouter.env
 agent-team up art                      # art-director + concept-artist + asset-producer
 agent-team up pm coder reviewer tester pr-manager
 agent-team status                      # counts per stage, who's holding what

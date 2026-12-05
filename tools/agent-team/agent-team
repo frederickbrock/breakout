@@ -39,6 +39,8 @@ ASSET_WEB_PORT=9090
 DIRECTOR_PROMPT='/loop Art-director tick: load beads-queue and art-pipeline; for each art issue at stage:pick, show me the contact sheet and ask me to pick, refine or drop; if none, report art queue status in one line.'
 LOOP_PROMPT='/loop Run one tick of your role: load the beads-queue skill, take an item from your stage and carry it through to hand-off; while more items are claimable, take the next one right away; when nothing is claimable, report in one line and wake again in 300s (beads-queue: Pacing).'
 
+KEY_HINT_SHOWN=0   # the "how to provide the key" hint prints once per run
+
 die() { echo "agent-team: $*" >&2; exit 1; }
 
 MAIN=$(git worktree list --porcelain 2>/dev/null | awk 'NR==1{print $2}') || true
@@ -99,8 +101,11 @@ start_role() {  # $1 = role
     if [[ -n "${OPENROUTER_API_KEY:-}" ]]; then tenv=(-e "OPENROUTER_API_KEY=$OPENROUTER_API_KEY")
     else
       echo "  warning: OPENROUTER_API_KEY not set — $role cannot generate images"
-      echo "    provide it: export OPENROUTER_API_KEY=... before 'up art', or put the line"
-      echo "    OPENROUTER_API_KEY=... in $OPENROUTER_ENV_FILE (set OPENROUTER_ENV_FILE for another file)"
+      if ((!KEY_HINT_SHOWN)); then
+        KEY_HINT_SHOWN=1
+        echo "    provide it: export OPENROUTER_API_KEY=... before 'up art', or put the line"
+        echo "    OPENROUTER_API_KEY=... in $OPENROUTER_ENV_FILE (set OPENROUTER_ENV_FILE for another file)"
+      fi
     fi
   fi
   if tmux has-session -t "$SESSION" 2>/dev/null; then
