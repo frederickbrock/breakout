@@ -22,6 +22,11 @@
 //!   nothing.
 //!   **Reset** puts every value back to its compiled default.
 //!
+//! - **Actions:** skip level, win/lose the run, spawn a chosen power-up, set
+//!   lives or make them infinite, rebuild the board with the current values.
+//!   The buttons trigger [`actions::DevAction`]; its observers live in
+//!   `actions.rs`, outside egui, and are compiled into tests too.
+//!
 //! Sliders write `Tuning` only when a value actually changes, so its
 //! change detection (which re-applies paddle mass and damping) stays quiet.
 
@@ -29,6 +34,11 @@ use bevy::prelude::*;
 
 pub struct DevConsolePlugin;
 
+#[cfg(any(
+    test,
+    all(feature = "dev", debug_assertions, not(target_arch = "wasm32"))
+))]
+pub(crate) mod actions;
 #[cfg(all(feature = "dev", debug_assertions, not(target_arch = "wasm32")))]
 mod sections;
 #[cfg(all(test, feature = "dev", debug_assertions, not(target_arch = "wasm32")))]
@@ -43,25 +53,42 @@ impl Plugin for DevConsolePlugin {
 
 #[cfg(all(feature = "dev", debug_assertions, not(target_arch = "wasm32")))]
 mod imp {
+    use super::actions::{DevAction, DevActionsPlugin};
     use super::sections::{self, Controls};
     use super::*;
     use crate::ball::BallSpeed;
     use crate::controls::PointerCaptured;
+    use crate::powerups::PowerUpKind;
+    use crate::run::{InfiniteLives, Lives};
     use crate::tuning::TUNING_PATH;
     use crate::tuning::{tuning_file_text, Tuning};
     use bevy::asset::io::file::FileAssetReader;
     use bevy_egui::input::{egui_wants_any_pointer_input, EguiWantsInput};
     use bevy_egui::{egui, EguiContexts, EguiGlobalSettings, EguiPlugin, EguiPrimaryContextPass};
 
-    /// Whether the panel is showing, and the last Save/Reset message.
-    #[derive(Resource, Default)]
+    /// Whether the panel is showing, the last Save/Reset message, and the
+    /// Actions section's power-up pick and lives value.
+    #[derive(Resource)]
     struct Console {
         open: bool,
         status: String,
+        spawn_kind: PowerUpKind,
+        lives: i32,
+    }
+
+    impl Default for Console {
+        fn default() -> Self {
+            Self {
+                open: false,
+                status: String::new(),
+                spawn_kind: PowerUpKind::ALL[0],
+                lives: 3,
+            }
+        }
     }
 
     pub(super) fn build(app: &mut App) {
-        app.add_plugins(EguiPlugin::default())
+        app.add_plugins((EguiPlugin::default(), DevActionsPlugin))
             .init_resource::<Console>()
             .add_systems(Startup, absorb_game_input)
             .add_systems(PreUpdate, (toggle, track_pointer).chain())
@@ -116,11 +143,59 @@ mod imp {
         }
     }
 
+    /// The Actions buttons; each click queues a [`DevAction`].
+    fn actions_section(
+        ui: &mut egui::Ui,
+        console: &mut Console,
+        lives: &Lives,
+        infinite: &InfiniteLives,
+        actions: &mut Vec<DevAction>,
+    ) {
+        ui.horizontal(|ui| {
+            if ui.button("Skip level").clicked() {
+                actions.push(DevAction::SkipLevel);
+            }
+            if ui.button("Win run").clicked() {
+                actions.push(DevAction::WinRun);
+            }
+            if ui.button("Lose run").clicked() {
+                actions.push(DevAction::LoseRun);
+            }
+        });
+        ui.horizontal(|ui| {
+            egui::ComboBox::from_id_salt("dev-power-up")
+                .selected_text(format!("{:?}", console.spawn_kind))
+                .show_ui(ui, |ui| {
+                    for kind in PowerUpKind::ALL {
+                        ui.selectable_value(&mut console.spawn_kind, kind, format!("{kind:?}"));
+                    }
+                });
+            if ui.button("Spawn power-up").clicked() {
+                actions.push(DevAction::SpawnPowerUp(console.spawn_kind));
+            }
+        });
+        ui.horizontal(|ui| {
+            ui.add(egui::Slider::new(&mut console.lives, 1..=9).text("lives"));
+            if ui.button(format!("Set (now {})", lives.0)).clicked() {
+                actions.push(DevAction::SetLives(console.lives));
+            }
+        });
+        let mut on = infinite.0;
+        if ui.checkbox(&mut on, "Infinite lives").changed() {
+            actions.push(DevAction::InfiniteLives(on));
+        }
+        if ui.button("Rebuild board (current values)").clicked() {
+            actions.push(DevAction::RebuildBoard);
+        }
+    }
+
     fn panel(
         mut contexts: EguiContexts,
+        mut commands: Commands,
         mut console: ResMut<Console>,
         mut tuning: ResMut<Tuning>,
         mut ball_speed: ResMut<BallSpeed>,
+        (lives, infinite): (Res<Lives>, Res<InfiniteLives>),
     ) -> Result {
         if !console.open {
             return Ok(());
@@ -130,6 +205,7 @@ mod imp {
         let mut speed = ball_speed.0;
         let mut save = false;
         let mut reset = false;
+        let mut actions = Vec::new();
         egui::Window::new("Dev console")
             .default_width(320.0)
             .vscroll(true)
@@ -192,6 +268,11 @@ mod imp {
                 egui::CollapsingHeader::new("Power-ups").show(ui, |ui| {
                     sections::powerups(&mut EguiControls(ui), &mut t.powerups);
                 });
+                egui::CollapsingHeader::new("Actions")
+                    .default_open(true)
+                    .show(ui, |ui| {
+                        actions_section(ui, &mut console, &lives, &infinite, &mut actions)
+                    });
                 ui.separator();
                 ui.horizontal(|ui| {
                     save = ui.button("Save").clicked();
@@ -201,6 +282,10 @@ mod imp {
                     ui.label(&console.status);
                 }
             });
+        for action in actions {
+            info!("dev console: {action:?}");
+            commands.trigger(action);
+        }
         if reset {
             t = Tuning::default();
             console.status = "Reset to the compiled defaults (not saved).".into();

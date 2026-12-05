@@ -27,7 +27,7 @@ use crate::collision::BallCollisionSignals;
 use crate::game_state::{AppState, GameOutcome};
 use crate::levels::LevelPos;
 use crate::paddle::{Paddle, PADDLE_HEIGHT};
-use crate::run::{end_run, Lives};
+use crate::run::{end_run, InfiniteLives, Lives};
 use crate::tuning::{BallTuning, Tuning};
 use crate::world::{GAME_SCALE, PLAYFIELD_HEIGHT};
 
@@ -158,7 +158,12 @@ pub(crate) fn record_ball_approach(
 pub(crate) fn ball_movement(
     mut commands: Commands,
     mut next_state: ResMut<NextState<AppState>>,
-    (mut lives, speed, tuning): (ResMut<Lives>, Res<BallSpeed>, Res<Tuning>),
+    (mut lives, infinite, speed, tuning): (
+        ResMut<Lives>,
+        Res<InfiniteLives>,
+        Res<BallSpeed>,
+        Res<Tuning>,
+    ),
     mut signals: ResMut<BallCollisionSignals>,
     paddle_query: Query<(&Transform, &Paddle), Without<Ball>>,
     brick_query: Query<(), With<Brick>>,
@@ -214,8 +219,10 @@ pub(crate) fn ball_movement(
     // Ball fell off the bottom (no physical wall there, so this stays a
     // plain position check rather than a collision).
     if ball_transform.translation.y < -PLAYFIELD_HEIGHT / 2.0 {
-        lives.0 -= 1;
-        if lives.0 <= 0 {
+        if !infinite.0 {
+            lives.0 -= 1;
+        }
+        if !infinite.0 && lives.0 <= 0 {
             end_run(&mut commands, &mut next_state, GameOutcome::Lost);
         } else {
             // Back on the paddle for the next serve.

@@ -152,6 +152,7 @@ fn add_game(app: &mut App) {
     .init_resource::<tuning::Tuning>()
     .init_resource::<BallSpeed>()
     .insert_resource(Lives(STARTING_LIVES))
+    .init_resource::<run::InfiniteLives>()
     .init_resource::<BallCollisionSignals>()
     .add_observer(on_ball_collision)
     .add_observer(on_ball_bounce)

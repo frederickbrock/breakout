@@ -93,6 +93,20 @@ pub(crate) struct Score(pub(crate) i32);
 #[derive(Resource, Default)]
 pub(crate) struct Lives(pub(crate) i32);
 
+/// A dev switch (the dev console's *Infinite lives*): while on, a lost ball
+/// costs no life and the HUD shows `INF`. Always off outside dev builds.
+#[derive(Resource, Default)]
+pub(crate) struct InfiniteLives(pub(crate) bool);
+
+/// The HUD's lives value; the default font has no `∞` glyph, so `INF`.
+pub(crate) fn lives_label(lives: i32, infinite: bool) -> String {
+    if infinite {
+        "INF".into()
+    } else {
+        lives.to_string()
+    }
+}
+
 /// Broadcast at the start of every run (entering [`AppState::InGame`]). Each
 /// subsystem that has its own state to reset (currently just power-ups)
 /// registers an observer on this instead of `start_run` reaching into every
@@ -335,6 +349,7 @@ type HudSpan<M, A, B, C> = (With<M>, Without<A>, Without<B>, Without<C>);
 
 pub(crate) fn update_hud(
     (score, lives, place): (Res<Score>, Res<Lives>, Res<CurrentPlace>),
+    infinite: Res<InfiniteLives>,
     mut score_text: Query<&mut TextSpan, HudSpan<ScoreText, LivesText, SectorText, GalaxyText>>,
     mut lives_text: Query<&mut TextSpan, HudSpan<LivesText, ScoreText, SectorText, GalaxyText>>,
     mut sector_text: Query<&mut TextSpan, HudSpan<SectorText, ScoreText, LivesText, GalaxyText>>,
@@ -344,7 +359,7 @@ pub(crate) fn update_hud(
         text.0 = score.0.to_string();
     }
     if let Ok(mut text) = lives_text.single_mut() {
-        text.0 = lives.0.to_string();
+        text.0 = lives_label(lives.0, infinite.0);
     }
     if let Ok(mut text) = sector_text.single_mut() {
         let sector = sector_number(place.pos.level);

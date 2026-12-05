@@ -246,9 +246,21 @@ fn drop_power_up(
     let gravity =
         (fall.drop_gravity + drops.0 as f32 * fall.drop_gravity_step).min(fall.max_drop_gravity);
     drops.0 += 1;
-    commands.spawn((
+    commands.spawn(falling_power_up(kind, color, tint, on.position, gravity));
+}
+
+/// A power-up capsule of `kind` falling from `position` under `gravity`, as
+/// a broken power-up brick drops it; the paddle collects it on contact.
+pub(crate) fn falling_power_up(
+    kind: PowerUpKind,
+    color: Color,
+    tint: Color,
+    position: Vec2,
+    gravity: f32,
+) -> impl Bundle {
+    (
         Sprite::from_color(color, Vec2::splat(POWER_UP_SIZE)),
-        Transform::from_xyz(on.position.x, on.position.y, 0.5),
+        Transform::from_xyz(position.x, position.y, 0.5),
         IconTint(tint),
         PowerUpIcon(kind),
         PowerUp {
@@ -257,7 +269,7 @@ fn drop_power_up(
             gravity,
         },
         DespawnOnExit(AppState::InGame),
-    ));
+    )
 }
 
 fn power_up_physics(
@@ -341,16 +353,12 @@ pub(crate) fn test_spawn_power_up(app: &mut App) -> Entity {
 #[cfg(test)]
 pub(crate) fn test_spawn_power_up_of(app: &mut App, kind: PowerUpKind) -> Entity {
     app.world_mut()
-        .spawn((
-            Sprite::from_color(crate::theme::POWER_UP, Vec2::splat(POWER_UP_SIZE)),
-            Transform::from_xyz(0.0, 200.0, 0.5),
-            PowerUpIcon(kind),
-            PowerUp {
-                kind,
-                velocity: Vec2::ZERO,
-                gravity: BASE_GRAVITY,
-            },
-            DespawnOnExit(AppState::InGame),
+        .spawn(falling_power_up(
+            kind,
+            crate::theme::POWER_UP,
+            Color::WHITE,
+            Vec2::new(0.0, 200.0),
+            BASE_GRAVITY,
         ))
         .id()
 }

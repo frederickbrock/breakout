@@ -108,6 +108,24 @@ impl<T: Copy + PartialEq + Send + Sync + 'static> Spawner<T> {
         })
     }
 
+    /// The registered entry for `kind` (its colour and tint), whatever its
+    /// weight or availability; `None` if it was never registered. Used by the
+    /// dev console's spawn action, so compiled only where that is.
+    #[cfg(any(
+        test,
+        all(feature = "dev", debug_assertions, not(target_arch = "wasm32"))
+    ))]
+    pub fn get(&self, kind: T) -> Option<SpawnResult<T>> {
+        self.defs
+            .iter()
+            .find(|def| def.kind == kind)
+            .map(|def| SpawnResult {
+                kind: def.kind,
+                color: def.color,
+                tint: def.tint,
+            })
+    }
+
     /// False for a once-per-cycle kind already recorded this cycle.
     pub fn is_available(&self, kind: T) -> bool {
         !self.used.contains(&kind)
