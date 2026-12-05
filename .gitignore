@@ -7,3 +7,5 @@
 # Backups the agents leave next to edited agent/skill files
 .claude/**/*.bak-*
 .claude/**/__pycache__/
+.claude/**/.pytest_cache/
+.claude/**/.ruff_cache/

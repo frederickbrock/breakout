@@ -10,7 +10,7 @@ Rust + Bevy 0.19 + Avian2D, one crate (`sim`). Web build (trunk) is primary, nat
 
 ## The agent team
 
-The code team's agents live in `.claude/agents/` and their skills in
+The code and art teams' agents live in `.claude/agents/` and their skills in
 `.claude/skills/` (paths in them are relative to the checkout root). They are
 part of the repo: change them through PRs like any other code.
 

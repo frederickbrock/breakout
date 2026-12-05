@@ -74,7 +74,7 @@ workflow path, so any concept can be regenerated.
 ## Running a round by hand
 
 ```bash
-ARTGEN="python3 ~/.claude/skills/art-pipeline/scripts/artgen.py"
+ARTGEN="python3 .claude/skills/art-pipeline/scripts/artgen.py"
 $ARTGEN gen --backend comfy --workflow art/comfy/sprite.json --issue <id> --n 4 \
   --prompt-file prompt.txt --negative-file negative.txt --control-size 160x60
 ```
