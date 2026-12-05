@@ -55,11 +55,12 @@ One line per file; each module's details live in its own `//!` doc comment.
 - `src/levels/mod.rs` — `LevelDef` and the `.level` text-grid format, `build_board`, the level/campaign asset loaders (`LevelsPlugin`, main-only) and `CampaignLevels`; format in `docs/levels.md`.
 - `src/menu/mod.rs` — `MenuPlugin` and the reusable menu widget kit.
 - `src/menu/main_menu.rs` — title screen: Start, Settings, Quit (native only).
-- `src/menu/settings.rs` — Settings screen: the paddle-control toggle.
+- `src/menu/settings.rs` — Settings screen: the paddle-control and Reduce motion toggles, Reset progress.
 - `src/menu/pause.rs` — pause menu over the frozen game.
 - `src/menu/game_over.rs` — game-over / win screen with the final score.
 - `src/plate.rs` — `BackingPlate`: the dark rounded plates behind the HUD and the power-up capsules.
 - `src/theme.rs` — the Steelbreak palette; every colour the game draws with.
+- `src/tween.rs` — `TweenPlugin`: `Tween<P>` eases a UI/transform/colour property on `Time<Real>` (bevy_math `EaseFunction`), `TweenDone`, and the `ReducedMotion` setting.
 - `src/tuning.rs` — `Tuning`: tunable numbers as a resource, loaded (and hot-reloaded) from `assets/game.tuning.ron` by `TuningPlugin` (main-only).
 - `src/dev_console/mod.rs` — `DevConsolePlugin`: the native debug-only egui panel (`) that edits `Tuning` live and saves it (feature `dev`; compiled out of release and wasm).
 - `src/dev_console/sections.rs` — the panel's Bricks and Power-ups sections, written against a `Controls` trait so tests drive every control.

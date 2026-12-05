@@ -103,7 +103,12 @@ fn settings_screen_and_back_via_button_or_esc() {
     assert!(shown.contains(&"Settings".to_string()));
     assert_eq!(
         button_labels(&mut app),
-        ["Paddle control: Mouse", "Reset progress", "Back"]
+        [
+            "Paddle control: Mouse",
+            "Reduce motion: On",
+            "Reset progress",
+            "Back"
+        ]
     );
 
     tap(&mut app, KeyCode::Escape);
@@ -113,6 +118,7 @@ fn settings_screen_and_back_via_button_or_esc() {
     tap(&mut app, KeyCode::KeyS);
     tap(&mut app, KeyCode::Space);
     assert_eq!(app_state(&app), AppState::Settings);
+    tap(&mut app, KeyCode::ArrowDown);
     tap(&mut app, KeyCode::ArrowDown);
     tap(&mut app, KeyCode::ArrowDown);
     tap(&mut app, KeyCode::Enter);
@@ -133,7 +139,12 @@ fn the_paddle_control_button_toggles_mouse_and_keyboard() {
     assert_eq!(paddle(&app), PaddleControl::Keyboard);
     assert_eq!(
         button_labels(&mut app),
-        ["Paddle control: Keyboard", "Reset progress", "Back"]
+        [
+            "Paddle control: Keyboard",
+            "Reduce motion: On",
+            "Reset progress",
+            "Back"
+        ]
     );
     assert_eq!(app_state(&app), AppState::Settings);
 
@@ -141,7 +152,12 @@ fn the_paddle_control_button_toggles_mouse_and_keyboard() {
     assert_eq!(paddle(&app), PaddleControl::Mouse);
     assert_eq!(
         button_labels(&mut app),
-        ["Paddle control: Mouse", "Reset progress", "Back"]
+        [
+            "Paddle control: Mouse",
+            "Reduce motion: On",
+            "Reset progress",
+            "Back"
+        ]
     );
 
     // The choice survives leaving and re-entering Settings.
@@ -150,8 +166,52 @@ fn the_paddle_control_button_toggles_mouse_and_keyboard() {
     press(&mut app, "Settings");
     assert_eq!(
         button_labels(&mut app),
-        ["Paddle control: Keyboard", "Reset progress", "Back"]
+        [
+            "Paddle control: Keyboard",
+            "Reduce motion: On",
+            "Reset progress",
+            "Back"
+        ]
     );
+}
+
+#[test]
+fn the_reduce_motion_button_toggles_on_and_off() {
+    use crate::tween::ReducedMotion;
+    let reduced = |app: &App| app.world().resource::<ReducedMotion>().0;
+    let labels = |on: &str| {
+        [
+            "Paddle control: Mouse".to_string(),
+            format!("Reduce motion: {on}"),
+            "Reset progress".to_string(),
+            "Back".to_string(),
+        ]
+    };
+    let mut app = launch();
+    // The shared test apps start with motion reduced.
+    press(&mut app, "Settings");
+    assert!(reduced(&app));
+
+    press(&mut app, "Reduce motion: On");
+    assert!(!reduced(&app));
+    assert_eq!(button_labels(&mut app), labels("Off"));
+    assert_eq!(app_state(&app), AppState::Settings);
+
+    // Keyboard: the button is second, under the paddle control.
+    tap(&mut app, KeyCode::ArrowUp);
+    tap(&mut app, KeyCode::ArrowDown);
+    assert_eq!(focused_label(&mut app), "Reduce motion: Off");
+    tap(&mut app, KeyCode::Enter);
+    assert!(reduced(&app));
+    assert_eq!(button_labels(&mut app), labels("On"));
+    tap(&mut app, KeyCode::Space);
+    assert!(!reduced(&app));
+    assert_eq!(button_labels(&mut app), labels("Off"));
+
+    // The choice survives leaving and re-entering Settings.
+    tap(&mut app, KeyCode::Escape);
+    press(&mut app, "Settings");
+    assert_eq!(button_labels(&mut app), labels("Off"));
 }
 
 #[test]

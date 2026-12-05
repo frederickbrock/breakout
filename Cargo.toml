@@ -42,8 +42,9 @@ avian2d = { version = "0.7.0", default-features = false, features = ["2d", "f32"
 bevy = { version = "0.19.1", features = ["webgl2"] }
 getrandom = { version = "0.4", features = ["wasm_js"] }
 # The loading-splash hand-over (src/web_splash.rs) dispatches a DOM event;
-# saved progress (src/progress.rs) lives in localStorage.
-web-sys = { version = "0.3", features = ["Window", "Event", "EventTarget", "Storage"] }
+# saved progress (src/progress.rs) lives in localStorage; the Reduce motion
+# default (src/tween.rs) reads `prefers-reduced-motion` via matchMedia.
+web-sys = { version = "0.3", features = ["Window", "Event", "EventTarget", "Storage", "MediaQueryList"] }
 
 # Size-tuned profile for the web build only: index.html points trunk's
 # `--release` build at it (`data-cargo-profile-release`), so native

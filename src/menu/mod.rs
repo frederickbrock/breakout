@@ -18,7 +18,8 @@
 //! is a new file with its own plugin, not an edit to a shared match.
 //!
 //! The screens: `main_menu` (Start / Settings / Quit, Quit native-only),
-//! `settings` (the "Paddle control: Mouse/Keyboard" toggle, "Reset progress"
+//! `settings` (the "Paddle control: Mouse/Keyboard" and "Reduce motion: On/Off"
+//! toggles, "Reset progress"
 //! with a Yes/No confirmation; Back or Esc
 //! returns), `pause` (Resume / Main menu over the frozen game while
 //! `PlayState::Paused`) and `game_over` ("GAME OVER" or "YOU WIN!", the final

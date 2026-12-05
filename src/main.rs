@@ -38,6 +38,7 @@ mod sprites;
 pub(crate) mod test_support;
 mod theme;
 mod tuning;
+mod tween;
 mod view;
 mod web_splash;
 mod world;
@@ -143,6 +144,7 @@ fn add_game(app: &mut App) {
         plate::PlatePlugin,
         web_splash::WebSplashPlugin,
         progress::ProgressPlugin,
+        tween::TweenPlugin,
     ))
     .insert_resource(Gravity(Vec2::new(0.0, 0.8 * GAME_SCALE)))
     .init_resource::<ButtonInput<MouseButton>>()
