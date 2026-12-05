@@ -343,8 +343,16 @@ initializer) are in `.claude/agents/`, and the skills they load
 stack-rust-bevy) are in `.claude/skills/`, so every clone and worktree has
 them. Paths inside them are relative to the checkout root (e.g.
 `.claude/skills/task-start/git-fetch-safe.sh`). Change them through a PR like
-any other code. Until the setup task removes them, a copy of the same name in
-`~/.claude/` takes precedence on the owner's machine.
+any other code. Claude Code resolves the two differently when the same name
+exists in `~/.claude/` too:
+
+- **Agents: the repo copy wins.** A session in a breakout checkout runs
+  `.claude/agents/<name>.md` from the commit that worktree has checked out.
+  Editing `~/.claude/agents/` has no effect here, so change agents only
+  through a PR.
+- **Skills: the `~/.claude` copy wins** (personal skills rank above project
+  skills). Until the setup task removes the personal copies, a merged change
+  to `.claude/skills/` doesn't take effect on the owner's machine.
 
 **Agent permissions.** `.claude/settings.json` is committed, so every
 worktree gets the same allowlist (cargo, trunk, br, git, `gh pr` without
