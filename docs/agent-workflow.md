@@ -9,7 +9,7 @@ and moves the label on.
 - Start the art team: `agent-team up art` (needs `OPENROUTER_API_KEY` exported first)
 - Watch them: `agent-team attach` (Ctrl-b n / p to switch windows) · queue counts: `agent-team status`
 - Per-repo settings (gates, budgets, model, sizes): `.claude/workflow.yaml`
-- The code team's agents and skills: `.claude/agents/` and `.claude/skills/` (see *Where the agents live*)
+- The agents and skills (code and art team): `.claude/agents/` and `.claude/skills/` (see *Where the agents live*)
 
 ---
 
@@ -319,7 +319,7 @@ agent-team down
 #   pm:           "Add a pause menu"
 
 # artgen by hand (the agents use these)
-ARTGEN="python3 ~/.claude/skills/art-pipeline/scripts/artgen.py"
+ARTGEN="python3 .claude/skills/art-pipeline/scripts/artgen.py"
 $ARTGEN models                         # image models + prices
 $ARTGEN cost --issue <id>              # spend so far on an issue
 $ARTGEN process in.png out.png --bg key --trim --size 128x24
@@ -338,11 +338,17 @@ passes. The tester runs the same check locally with `scripts/web-smoke.sh`
 
 **Where the agents live.** The code team's agents (pm, coder, reviewer,
 tester, pr-manager, analyst, planner, executor, spec-reviewer, orchestrator,
-initializer) are in `.claude/agents/`, and the skills they load
+initializer) and the art team's (art-director, concept-artist,
+asset-producer) are in `.claude/agents/`, and the skills they load
 (beads-queue, task-start, workflow-onboard, experiment-branch,
-stack-rust-bevy) are in `.claude/skills/`, so every clone and worktree has
-them. Paths inside them are relative to the checkout root (e.g.
-`.claude/skills/task-start/git-fetch-safe.sh`). Change them through a PR like
+stack-rust-bevy, art-pipeline with its `artgen.py` / `asset_web.py`
+scripts) are in `.claude/skills/`, so every clone and worktree has them.
+Paths inside them are relative to the checkout root (e.g.
+`.claude/skills/task-start/git-fetch-safe.sh`). The art-pipeline tests run in
+CI ("art-pipeline tests"); locally: `uv run --no-project --with 'pillow>=10'
+python3 -m unittest discover -s .claude/skills/art-pipeline/scripts -p
+'test_*.py'`. The OpenRouter key stays out of the repo: artgen reads
+`OPENROUTER_API_KEY` from the environment. Change them through a PR like
 any other code. Claude Code resolves the two differently when the same name
 exists in `~/.claude/` too:
 
