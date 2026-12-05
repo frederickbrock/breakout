@@ -20,6 +20,9 @@ const fn hex(rgb: u32) -> Color {
 
 /// Dark hangar void behind everything (the clear colour).
 pub const VOID: Color = hex(0x080b0f);
+/// The playfield well's flat fill under the parallax layers (seen only if
+/// they're missing): a shade lifted off [`VOID`] so the well still reads.
+pub const WELL: Color = hex(0x0d131b);
 /// Panel tone `#0c1118` at 75% opacity, laid over the frozen game behind
 /// the pause and game-over menus.
 pub const OVERLAY_DIM: Color = Color::srgba_u8(0x0c, 0x11, 0x18, 191);

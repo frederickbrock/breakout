@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn startup_loads_the_background_and_spawns_it_behind_everything() {
+fn startup_spawns_a_plain_well_coloured_background_behind_everything() {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, AssetPlugin::default()))
         .init_asset::<Image>()
@@ -9,18 +9,13 @@ fn startup_loads_the_background_and_spawns_it_behind_everything() {
         .add_plugins(SpritesPlugin);
     app.update();
 
-    let handle = app.world().resource::<GameSprites>().background.clone();
-    assert_eq!(
-        handle.path().map(|p| p.path().to_path_buf()),
-        Some(BACKGROUND_PATH.into())
-    );
-
     let world = app.world_mut();
     let (sprite, transform) = world
         .query_filtered::<(&Sprite, &Transform), With<Background>>()
         .single(world)
         .expect("exactly one background");
-    assert_eq!(sprite.image, handle);
+    assert_eq!(sprite.image, Handle::default(), "no image, a flat fill");
+    assert_eq!(sprite.color, theme::WELL);
     assert_eq!(
         sprite.custom_size,
         Some(Vec2::new(PLAYFIELD_WIDTH, PLAYFIELD_HEIGHT))
@@ -46,7 +41,6 @@ fn app_with_sprites(missing: &[&str]) -> App {
         }
     };
     let sprites = GameSprites {
-        background: image("background"),
         ball: image("ball"),
         prong_left: image("prong_left"),
         prong_right: image("prong_right"),

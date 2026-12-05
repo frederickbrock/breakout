@@ -27,7 +27,8 @@
 //! on `Time<Real>`, ignoring `PlayState`, the physics clock and the virtual
 //! clock (the particles pause that), so they keep moving on every screen.
 //! A layer whose image is missing or still loading isn't drawn; with none,
-//! the plain `Background` (`sprites`, z −10) shows as before.
+//! the well shows the plain `Background` (`sprites`, z −10): a flat
+//! `theme::WELL` fill.
 
 use bevy::prelude::*;
 

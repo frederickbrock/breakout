@@ -6,7 +6,6 @@ use crate::test_support::launch;
 /// A `GameSprites` whose every handle is `handle`.
 fn sprites_of(handle: Handle<Image>) -> GameSprites {
     GameSprites {
-        background: handle.clone(),
         ball: handle.clone(),
         prong_left: handle.clone(),
         prong_right: handle.clone(),
