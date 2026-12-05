@@ -1354,3 +1354,154 @@ class RefineGen(TmpCase):
         self.assertEqual(code, 1)
         self.assertIn("give --refine refine|variants too", err)
 
+
+
+# ---------------------------------------------------------------- 9-slice
+
+def slice_frame(w=64, h=64, inset=16, line=6):
+    """A 9-slice frame: a light line along every edge, a rivet inside each
+    corner, a flat dark centre."""
+    from PIL import ImageDraw
+    img = Image.new("RGBA", (w, h), (40, 48, 60, 255))
+    d = ImageDraw.Draw(img)
+    for i in range(line):
+        d.rectangle((i, i, w - 1 - i, h - 1 - i), outline=(200, 208, 218, 255))
+    o = line + 2
+    for x, y in ((o, o), (w - o - 4, o), (o, h - o - 4), (w - o - 4, h - o - 4)):
+        d.rectangle((x, y, x + 3, y + 3), fill=(127, 147, 168, 255))
+    assert o + 4 <= inset
+    return img
+
+
+INSETS = (16, 16, 16, 16)
+
+
+class SliceChecks(unittest.TestCase):
+    def names(self, img, ins=INSETS, **kw):
+        return [p.split(":")[0] for p in artgen.slice_problems(img, ins, **kw)]
+
+    def test_a_good_frame_passes(self):
+        self.assertEqual(artgen.slice_problems(slice_frame(), INSETS), [])
+
+    def test_a_transparent_centre_counts_as_flat(self):
+        img = slice_frame()
+        # Transparent pixels with different RGB underneath.
+        for x in range(16, 48):
+            for y in range(16, 48):
+                img.putpixel((x, y), (x * 5 % 256, y * 3 % 256, 7, 0))
+        self.assertEqual(artgen.slice_problems(img, INSETS), [])
+
+    def test_a_gradient_centre_fails_the_centre_check(self):
+        img = slice_frame()
+        for x in range(16, 48):
+            for y in range(16, 48):
+                img.putpixel((x, y), (40 + (x - 16) * 5,) * 3 + (255,))
+        self.assertEqual(self.names(img), ["centre"])
+
+    def test_insets_that_do_not_fit_fail_alone(self):
+        problems = artgen.slice_problems(slice_frame(24, 24, inset=8, line=2), INSETS)
+        self.assertEqual(len(problems), 1)
+        self.assertIn("don't fit a 24x24 image", problems[0])
+        # Equal to l+r is not larger than it.
+        self.assertEqual(self.names(slice_frame(32, 64, inset=8, line=2)), ["insets"])
+
+    def test_an_empty_corner_fails_the_corner_check_naming_it(self):
+        img = slice_frame()
+        for x in range(16):
+            for y in range(16):
+                img.putpixel((x, y), (0, 0, 0, 0))
+        problems = artgen.slice_problems(img, INSETS)
+        self.assertIn("corners: top-left corner has no opaque line pixels", problems)
+        self.assertEqual(len([p for p in problems if p.startswith("corners")]), 1)
+
+    def test_a_side_that_changes_along_its_axis_fails_unless_tiled(self):
+        img = slice_frame()
+        for x in range(16, 48, 4):  # rivets along the top side
+            img.putpixel((x, 10), (255, 0, 0, 255))
+        self.assertEqual(self.names(img), ["sides"])
+        self.assertIn("top side", artgen.slice_problems(img, INSETS)[0])
+        self.assertEqual(artgen.slice_problems(img, INSETS, tile_sides=True), [])
+
+    def test_odd_sizes_and_insets_fail_the_even_check(self):
+        self.assertEqual(self.names(slice_frame(65, 64)), ["even"])
+        self.assertEqual(self.names(slice_frame(), (15, 16, 16, 16)), ["even"])
+
+
+class SliceCli(TmpCase):
+    def run_cli(self, *argv):
+        out, err = io.StringIO(), io.StringIO()
+        code = 0
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            try:
+                artgen.main(list(argv))
+            except SystemExit as e:
+                code = e.code or 0
+        return code, out.getvalue(), err.getvalue()
+
+    def save(self, img, name):
+        p = self.tmp / name
+        img.save(p)
+        return str(p)
+
+    def test_verify_slice_exit_codes(self):
+        code, out, _ = self.run_cli("verify", self.save(slice_frame(), "good.png"), "--slice", "16,16,16,16")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(json.loads(out)["problems"], [])
+        bad = slice_frame()
+        bad.paste((90, 90, 90, 255), (16, 16, 32, 48))
+        code, out, _ = self.run_cli("verify", self.save(bad, "bad.png"), "--slice", "16,16,16,16")
+        self.assertEqual(code, 1)
+        self.assertTrue(json.loads(out)["problems"][0].startswith("centre:"))
+
+    def test_bad_slice_argument(self):
+        code, _, err = self.run_cli("verify", self.save(slice_frame(), "g.png"), "--slice", "16,16")
+        self.assertEqual(code, 1)
+        self.assertIn("l,t,r,b", err)
+
+    def test_process_slice_pads_odd_sizes_in_the_centre_and_keeps_the_edges(self):
+        src = slice_frame(65, 63)
+        code, out, _ = self.run_cli("process", self.save(src, "odd.png"), str(self.tmp / "even.png"),
+                                    "--bg", "none", "--slice", "16,16,16,16")
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(out)["size"], [66, 64])
+        with Image.open(self.tmp / "even.png") as f:
+            even = f.convert("RGBA")
+        self.assertEqual(artgen.slice_problems(even, INSETS), [])
+        # The corners are exactly the source's.
+        for box_src, box_out in (((0, 0, 16, 16), (0, 0, 16, 16)), ((49, 47, 65, 63), (50, 48, 66, 64))):
+            self.assertEqual(src.crop(box_src).tobytes(), even.crop(box_out).tobytes())
+
+    def test_process_slice_rejects_trim_and_insets_that_do_not_fit(self):
+        p = self.save(slice_frame(), "g.png")
+        code, _, err = self.run_cli("process", p, str(self.tmp / "o.png"), "--bg", "none", "--trim", "--slice", "16,16,16,16")
+        self.assertEqual(code, 1)
+        self.assertIn("--trim", err)
+        code, _, err = self.run_cli("process", p, str(self.tmp / "o.png"), "--bg", "none", "--slice", "40,16,40,16")
+        self.assertEqual(code, 1)
+        self.assertIn("don't fit", err)
+
+    def test_slice_preview_writes_one_sheet_of_three_sizes_by_three_scales(self):
+        p = self.save(slice_frame(), "good.png")
+        code, out, _ = self.run_cli("--concepts-dir", str(self.concepts), "slice-preview", p, "--slice", "16,16,16,16")
+        self.assertEqual(code, 0)
+        info = json.loads(out)
+        self.assertEqual(Path(info["output"]), self.concepts / "_slice" / "good.png")
+        self.assertEqual(info["sizes"], [[240, 56], [300, 500], [600, 120]])
+        self.assertEqual(info["ui_scales"], [1.0, 1.25, 1.5])
+        with Image.open(info["output"]) as sheet:
+            # Wide enough for the 600-px card at 1.5 plus the other two columns.
+            self.assertGreater(sheet.width, 600 * 1.5 + 600 * 1.25 + 600)
+
+    def test_rendered_corners_are_the_same_size_at_a_scale(self):
+        img = slice_frame()
+        for scale in (1.0, 1.25, 1.5):
+            sizes = set()
+            for _, node in artgen.SLICE_PREVIEW_SIZES:
+                cell = artgen.render_slice(img, INSETS, node, scale)
+                self.assertEqual(cell.size, (round(node[0] * scale), round(node[1] * scale)))
+                # The line is 6 px at 2x: 3 logical px, times the UiScale.
+                alpha = cell.getchannel("A")
+                row = [cell.getpixel((x, cell.height // 2))[0] for x in range(12)]
+                sizes.add(sum(1 for v in row if v > 120))
+                self.assertEqual(alpha.getextrema(), (255, 255))
+            self.assertEqual(len(sizes), 1, f"line width varies at UiScale {scale}: {sizes}")
