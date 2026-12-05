@@ -239,62 +239,68 @@ fn the_ball_speed_resource_drives_serve_and_renormalisation() {
     assert!((v.length() - 500.0).abs() < 1e-3, "renormalised to {v:?}");
 }
 
-#[test]
-fn the_speed_factor_ramps_per_round_and_caps() {
-    for (round, factor) in [
-        (1, 1.8),
-        (2, 1.925),
-        (5, 2.3),
-        (6, 2.425),
-        (7, 2.5),
-        (20, 2.5),
-    ] {
-        assert!(
-            (speed_factor(round, &BallTuning::default()) - factor).abs() < 1e-5,
-            "round {round}: {}",
-            speed_factor(round, &BallTuning::default())
-        );
+/// Galaxy `g` and level `k`, both counted from 1 as in the spec.
+fn at(g: usize, k: usize) -> LevelPos {
+    LevelPos {
+        galaxy: g - 1,
+        level: k - 1,
     }
-    assert_eq!(
-        speed_factor(1, &BallTuning::default()),
-        BALL_SPEED_SCALE,
-        "round 1 is today's speed"
-    );
-    assert!(
-        (BallSpeed::from_factor(speed_factor(1, &BallTuning::default())).0 - BALL_SPEED).abs()
-            < 1e-3
-    );
 }
 
 #[test]
-fn the_ramped_speed_is_720_then_770_and_caps_at_1000_from_round_7() {
+fn the_speed_factor_ramps_per_galaxy_and_caps() {
+    let ball = BallTuning {
+        ramp_step: 0.125,
+        galaxy_step: 0.1,
+        ..BallTuning::default()
+    };
+    for ((g, k), factor) in [
+        ((1, 1), 1.8),
+        ((1, 2), 1.925),
+        ((1, 5), 2.3),
+        ((2, 1), 1.9),
+        ((5, 1), 2.2),
+        ((5, 5), 2.5),
+        ((1, 7), 2.5),
+    ] {
+        let got = speed_factor(at(g, k), &ball);
+        assert!((got - factor).abs() < 1e-5, "g={g} k={k}: {got}");
+    }
+    assert_eq!(ball, BallTuning::default(), "those are the defaults");
+    assert_eq!(
+        speed_factor(at(1, 1), &ball),
+        BALL_SPEED_SCALE,
+        "the first level is today's speed"
+    );
+    assert!((BallSpeed::from_factor(speed_factor(at(1, 1), &ball)).0 - BALL_SPEED).abs() < 1e-3);
+}
+
+#[test]
+fn milky_way_plays_720_to_920_and_sombrero_880_to_the_1000_cap() {
     let ramped = crate::levels::parse_level("grid:\nC").unwrap();
-    let speed = |round| BallSpeed::for_level(&ramped, round, &BallTuning::default()).0;
-    for (round, expected) in [
-        (1, 720.0),
-        (2, 770.0),
-        (6, 970.0),
-        (7, 1000.0),
-        (8, 1000.0),
-        (30, 1000.0),
+    let speed = |g, k| BallSpeed::for_level(&ramped, at(g, k), &BallTuning::default()).0;
+    for ((g, k), expected) in [
+        ((1, 1), 720.0),
+        ((1, 2), 770.0),
+        ((1, 5), 920.0),
+        ((5, 1), 880.0),
+        ((5, 4), 1000.0),
+        ((5, 5), 1000.0),
     ] {
         assert!(
-            (speed(round) - expected).abs() < 1e-3,
-            "round {round}: {}",
-            speed(round)
+            (speed(g, k) - expected).abs() < 1e-3,
+            "g={g} k={k}: {}",
+            speed(g, k)
         );
     }
 }
 
 #[test]
 fn a_levels_speed_factor_overrides_the_ramp() {
-    let ramped = crate::levels::parse_level("grid:\nC").unwrap();
     let fixed = crate::levels::parse_level("speed_factor: 2.0\ngrid:\nC").unwrap();
-    assert!((BallSpeed::for_level(&ramped, 2, &BallTuning::default()).0 - 770.0).abs() < 1e-3);
-    assert!((BallSpeed::for_level(&ramped, 1, &BallTuning::default()).0 - 720.0).abs() < 1e-3);
-    for round in [1, 2, 9] {
+    for (g, k) in [(1, 1), (1, 2), (3, 4), (5, 5)] {
         assert!(
-            (BallSpeed::for_level(&fixed, round, &BallTuning::default()).0 - 800.0).abs() < 1e-3
+            (BallSpeed::for_level(&fixed, at(g, k), &BallTuning::default()).0 - 800.0).abs() < 1e-3
         );
     }
 }

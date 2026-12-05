@@ -355,9 +355,108 @@ fn errors_display_line_and_column() {
 
 #[test]
 fn the_campaign_lists_files_in_order() {
+    let campaign = parse_campaign("# c\n\n 01-a.level  # x\n02-b.level\n");
     assert_eq!(
-        parse_campaign("# c\n\n 01-a.level  # x\n02-b.level\n").levels,
+        campaign.files().collect::<Vec<_>>(),
         ["01-a.level", "02-b.level"]
     );
-    assert!(parse_campaign("# nothing\n").levels.is_empty());
+    assert!(parse_campaign("# nothing\n").galaxies.is_empty());
+}
+
+/// Each galaxy's name and files.
+fn galaxies(campaign: &Campaign) -> Vec<(&str, Vec<&str>)> {
+    campaign
+        .galaxies
+        .iter()
+        .map(|g| {
+            (
+                g.name.as_str(),
+                g.levels.iter().map(String::as_str).collect(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn a_manifest_with_two_galaxy_sections_has_two_galaxies() {
+    let campaign = parse_campaign(
+        "# top\ngalaxy: Milky Way\na.level\nb.level # x\n\ngalaxy:  Sombrero \nc.level\n",
+    );
+    assert_eq!(
+        galaxies(&campaign),
+        [
+            ("Milky Way", vec!["a.level", "b.level"]),
+            ("Sombrero", vec!["c.level"])
+        ]
+    );
+    assert_eq!(campaign.issues, []);
+}
+
+#[test]
+fn a_manifest_without_galaxy_lines_is_one_galaxy_named_campaign() {
+    let campaign = parse_campaign("a.level\nb.level\n");
+    assert_eq!(
+        galaxies(&campaign),
+        [(DEFAULT_GALAXY_NAME, vec!["a.level", "b.level"])]
+    );
+    assert_eq!(DEFAULT_GALAXY_NAME, "Campaign");
+    assert_eq!(campaign.issues, []);
+    let nothing = parse_campaign("# nothing\n");
+    assert!(nothing.galaxies.is_empty());
+    assert_eq!(nothing.issues, []);
+}
+
+#[test]
+fn an_empty_galaxy_is_reported_and_skipped() {
+    let campaign = parse_campaign("galaxy: A\na.level\ngalaxy: Empty\ngalaxy: B\nb.level");
+    assert_eq!(
+        galaxies(&campaign),
+        [("A", vec!["a.level"]), ("B", vec!["b.level"])]
+    );
+    assert_eq!(
+        campaign.issues,
+        [CampaignIssue {
+            line: 3,
+            kind: CampaignIssueKind::EmptyGalaxy("Empty".into()),
+        }]
+    );
+    let text = campaign.issues[0].to_string();
+    assert!(text.starts_with("line 3:"), "{text}");
+    assert!(text.contains("'Empty'"), "{text}");
+}
+
+#[test]
+fn levels_before_the_first_galaxy_line_are_reported_and_skipped() {
+    let campaign = parse_campaign("stray.level\n# c\nalso.level\ngalaxy: A\na.level\n");
+    assert_eq!(galaxies(&campaign), [("A", vec!["a.level"])]);
+    assert_eq!(
+        campaign.issues,
+        [
+            CampaignIssue {
+                line: 1,
+                kind: CampaignIssueKind::LevelBeforeGalaxy("stray.level".into()),
+            },
+            CampaignIssue {
+                line: 3,
+                kind: CampaignIssueKind::LevelBeforeGalaxy("also.level".into()),
+            },
+        ]
+    );
+    assert!(campaign.issues[1].to_string().contains("'also.level'"));
+}
+
+#[test]
+fn a_galaxy_line_without_a_name_is_numbered() {
+    let campaign = parse_campaign("galaxy: A\na.level\ngalaxy:\nb.level\n");
+    assert_eq!(
+        galaxies(&campaign),
+        [("A", vec!["a.level"]), ("Galaxy 02", vec!["b.level"])]
+    );
+    assert_eq!(
+        campaign.issues,
+        [CampaignIssue {
+            line: 3,
+            kind: CampaignIssueKind::MissingName,
+        }]
+    );
 }

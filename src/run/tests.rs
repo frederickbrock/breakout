@@ -140,6 +140,7 @@ fn the_hud_shows_uppercase_labels_and_ink_values() {
     assert_eq!(
         labels,
         [
+            ("GALAXY\n".to_string(), theme::LABEL),
             ("LIVES\n".to_string(), theme::LABEL),
             ("SCORE\n".to_string(), theme::LABEL),
             ("SECTOR\n".to_string(), theme::LABEL)
@@ -150,7 +151,7 @@ fn the_hud_shows_uppercase_labels_and_ink_values() {
         .iter(world)
         .map(|c| c.0)
         .collect();
-    assert_eq!(values, [theme::INK, theme::INK, theme::INK]);
+    assert_eq!(values, [theme::INK; 4]);
 }
 
 #[test]
@@ -168,7 +169,7 @@ fn the_hud_sits_in_the_left_side_panel() {
         })
         .filter(|&(x, ..)| x < 0.0)
         .collect();
-    assert_eq!(blocks.len(), 2);
+    assert_eq!(blocks.len(), 3, "SCORE, LIVES, GALAXY");
     // Widest line is 6 glyphs ("SCORE", a value); monospace ~0.6 em each.
     let widest = 6.0 * 0.6 * HUD_FONT_SIZE;
     for &(x, _, anchor, size) in &blocks {
@@ -181,6 +182,26 @@ fn the_hud_sits_in_the_left_side_panel() {
     blocks.sort_by(|a, b| b.1.total_cmp(&a.1));
     assert!(blocks[0].1 <= WORLD_HEIGHT / 2.0);
     assert!(blocks[0].1 - blocks[1].1 >= 2.0 * 1.2 * HUD_FONT_SIZE);
+    assert!(blocks[1].1 - blocks[2].1 >= 2.0 * 1.2 * HUD_FONT_SIZE);
+}
+
+#[test]
+fn the_galaxy_block_fits_the_longest_name_below_lives() {
+    use crate::plate::PLATE_PADDING;
+    let top = PLAYFIELD_HEIGHT / 2.0 - HUD_MARGIN;
+    let lives = hud_plate_rect(HUD_X, top - HUD_BLOCK_SPACING);
+    let text = galaxy_text_rect(HUD_X, top - 2.0 * HUD_BLOCK_SPACING);
+    let plate = text.inflate(PLATE_PADDING);
+    assert!(lives.intersect(plate).is_empty(), "below LIVES");
+    assert!(plate.min.x > -WORLD_WIDTH / 2.0);
+    assert!(plate.max.x < -PLAYFIELD_WIDTH / 2.0);
+    assert!(plate.min.y > -WORLD_HEIGHT / 2.0);
+    // Every word of the longest shipped name fits a line (~0.6 em a glyph),
+    // and the name fits the block's lines.
+    let per_line = (text.width() / (0.6 * HUD_GALAXY_FONT_SIZE)).floor() as usize;
+    let words = ["LARGE", "MAGELLANIC", "CLOUD"];
+    assert!(words.iter().all(|w| w.len() <= per_line), "{per_line}");
+    assert!(words.len() <= HUD_GALAXY_LINES);
 }
 
 #[test]
@@ -236,14 +257,15 @@ fn the_hud_sits_on_plates_that_come_and_go_with_the_run() {
     app.update();
     let plates = hud_plates(&mut app);
     let top = PLAYFIELD_HEIGHT / 2.0 - HUD_MARGIN;
+    let galaxy_top = top - 2.0 * HUD_BLOCK_SPACING;
     let blocks = [
-        (HUD_X, top),
-        (HUD_X, top - HUD_BLOCK_SPACING),
-        (HUD_RIGHT_X, top),
+        hud_plate_rect(HUD_X, top),
+        hud_plate_rect(HUD_X, top - HUD_BLOCK_SPACING),
+        galaxy_text_rect(HUD_X, galaxy_top).inflate(crate::plate::PLATE_PADDING),
+        hud_plate_rect(HUD_RIGHT_X, top),
     ];
-    assert_eq!(plates.len(), 3, "SCORE, LIVES and SECTOR");
-    for ((centre, size, meshed), (x, y)) in plates.into_iter().zip(blocks) {
-        let rect = hud_plate_rect(x, y);
+    assert_eq!(plates.len(), 4, "SCORE, LIVES, GALAXY and SECTOR");
+    for ((centre, size, meshed), rect) in plates.into_iter().zip(blocks) {
         assert_eq!(centre, rect.center().extend(crate::plate::PLATE_Z));
         assert_eq!(size, rect.size());
         assert!(meshed);
@@ -257,7 +279,7 @@ fn the_hud_sits_on_plates_that_come_and_go_with_the_run() {
         .set(AppState::InGame);
     app.update();
     app.update();
-    assert_eq!(hud_plates(&mut app).len(), 3, "back on the next Start");
+    assert_eq!(hud_plates(&mut app).len(), 4, "back on the next Start");
 }
 
 #[test]
