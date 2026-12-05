@@ -46,6 +46,9 @@ pub(crate) fn launch_with(extra: impl FnOnce(&mut App)) -> App {
         .init_asset::<Mesh>()
         .init_asset::<ColorMaterial>();
     add_game(&mut app);
+    // State-flow tests assert the next update, so no animation should be
+    // mid-flight; tween tests turn motion back on.
+    app.insert_resource(crate::tween::ReducedMotion(true));
     extra(&mut app);
     // Startup + the initial OnEnter(MainMenu).
     app.update();
