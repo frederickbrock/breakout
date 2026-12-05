@@ -1,0 +1,179 @@
+#!/usr/bin/env bash
+# agent-team — run the pm/coder/reviewer/tester/pr-manager Claude roles for the
+# current repo, each in its own git worktree + tmux window, sharing one beads DB.
+#
+#   agent-team up [role...]    start roles (default: pm coder reviewer tester pr-manager;
+#                              `art` = art-director concept-artist asset-producer
+#                              + the game-asset-web review server on 127.0.0.1:9090)
+#   agent-team attach          attach to the tmux session
+#   agent-team status          queue counts per stage + who holds what
+#   agent-team down [role...]  stop those windows (`art` = the art roles + game-asset-web);
+#                              no args: stop the whole tmux session (worktrees are kept)
+#   agent-team prune           remove the role worktrees (asks first)
+#
+# Env:
+#   AGENT_TEAM_PERMISSION_MODE   passed as --permission-mode to worker roles (e.g. auto)
+#   AGENT_TEAM_WT_ROOT           where worktrees live (default: <repo>/../<repo>.worktrees)
+#   CARGO_BUILD_JOBS             parallel rustc jobs per role (default: 4)
+#   OPENROUTER_API_KEY           passed to the art roles (image generation); read from
+#                                $OPENROUTER_ENV_FILE (default ~/.config/openrouter.env) if unset
+set -euo pipefail
+
+# Load the OpenRouter key for the art roles unless it's already in the environment.
+OPENROUTER_ENV_FILE="${OPENROUTER_ENV_FILE:-$HOME/.config/openrouter.env}"
+if [[ -z "${OPENROUTER_API_KEY:-}" && -r "$OPENROUTER_ENV_FILE" ]]; then
+  # shellcheck disable=SC1090
+  set -a; source "$OPENROUTER_ENV_FILE"; set +a
+fi
+
+ALL_ROLES=(pm coder reviewer tester pr-manager)
+ART_ROLES=(art-director concept-artist asset-producer)
+KNOWN_ROLES=("${ALL_ROLES[@]}" "${ART_ROLES[@]}")
+ASSET_WEB=game-asset-web   # the asset review server's tmux window (not a Claude role)
+ASSET_WEB_PORT=9090
+ASSET_WEB_PY="$HOME/.claude/skills/art-pipeline/scripts/asset_web.py"
+DIRECTOR_PROMPT='/loop Art-director tick: load beads-queue and art-pipeline; for each art issue at stage:pick, show me the contact sheet and ask me to pick, refine or drop; if none, report art queue status in one line.'
+LOOP_PROMPT='/loop Run one tick of your role: load the beads-queue skill, take an item from your stage and carry it through to hand-off; while more items are claimable, take the next one right away; when nothing is claimable, report in one line and wake again in 300s (beads-queue: Pacing).'
+
+die() { echo "agent-team: $*" >&2; exit 1; }
+
+MAIN=$(git worktree list --porcelain 2>/dev/null | awk 'NR==1{print $2}') || true
+[[ -n "${MAIN:-}" ]] || die "not inside a git repo"
+NAME=$(basename "$MAIN")
+SESSION="team-$NAME"
+WT_ROOT="${AGENT_TEAM_WT_ROOT:-$(dirname "$MAIN")/$NAME.worktrees}"
+export BEADS_DIR="$MAIN/.beads"
+
+trunk() {
+  local t=""
+  [[ -f "$MAIN/.claude/workflow.yaml" ]] && t=$(awk -F': *' '/^trunk:/{print $2; exit}' "$MAIN/.claude/workflow.yaml" | awk '{print $1}')
+  [[ -n "$t" ]] || t=$(git -C "$MAIN" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's#^origin/##')
+  echo "${t:-main}"
+}
+
+preflight() {
+  local missing=()
+  for c in claude git tmux br gh; do command -v "$c" >/dev/null || missing+=("$c"); done
+  ((${#missing[@]} == 0)) || die "missing tools: ${missing[*]}"
+  [[ -d "$BEADS_DIR" ]] || die "no beads tracker at $BEADS_DIR (run: br init --prefix <p>)"
+  gh auth status >/dev/null 2>&1 || die "gh is not authenticated (run: gh auth login)"
+  git -C "$MAIN" config user.email >/dev/null || die "git user.email not set"
+  [[ -f "$MAIN/.claude/workflow.yaml" ]] || echo "note: no .claude/workflow.yaml yet — the pm will run workflow-onboard first"
+}
+
+ensure_worktree() {  # $1 = role
+  local wt="$WT_ROOT/$1"
+  if ! git -C "$MAIN" worktree list --porcelain | grep -qx "worktree $wt"; then
+    mkdir -p "$WT_ROOT"
+    git -C "$MAIN" fetch -q origin "$(trunk)" || true
+    git -C "$MAIN" worktree add -q --detach "$wt" "origin/$(trunk)" 2>/dev/null \
+      || git -C "$MAIN" worktree add -q --detach "$wt" "$(trunk)"
+  fi
+  echo "$wt"
+}
+
+start_role() {  # $1 = role
+  local role=$1 dir cmd
+  if [[ $role == pm ]]; then
+    dir=$MAIN
+    cmd="claude --agent pm -n pm"
+  elif [[ $role == art-director ]]; then
+    dir=$MAIN
+    cmd="claude --agent art-director -n art-director $(printf %q "$DIRECTOR_PROMPT")"
+  else
+    dir=$(ensure_worktree "$role")
+    cmd="claude --agent $role -n $role"
+    [[ -n "${AGENT_TEAM_PERMISSION_MODE:-}" ]] && cmd+=" --permission-mode $AGENT_TEAM_PERMISSION_MODE"
+    cmd+=" $(printf %q "$LOOP_PROMPT")"
+  fi
+  local env="BEADS_DIR=$(printf %q "$BEADS_DIR") AGENT_ACTOR=$role@$NAME CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-4}"
+  local tenv=()   # via tmux -e, so secrets don't end up in the window's command line
+  if [[ " ${ART_ROLES[*]} " == *" $role "* ]]; then
+    env+=" ART_CONCEPTS_DIR=$(printf %q "$MAIN/art/concepts")"
+    if [[ -n "${OPENROUTER_API_KEY:-}" ]]; then tenv=(-e "OPENROUTER_API_KEY=$OPENROUTER_API_KEY")
+    else echo "  warning: OPENROUTER_API_KEY not set — $role cannot generate images"; fi
+  fi
+  if tmux has-session -t "$SESSION" 2>/dev/null; then
+    tmux list-windows -t "$SESSION" -F '#W' | grep -qx "$role" && { echo "  $role already running"; return; }
+    tmux new-window -t "$SESSION" "${tenv[@]}" -n "$role" -c "$dir" "env $env $cmd"
+  else
+    tmux new-session -d -s "$SESSION" "${tenv[@]}" -n "$role" -c "$dir" "env $env $cmd"
+  fi
+  echo "  $role → $dir"
+}
+
+window_running() {  # $1 = window name
+  tmux has-session -t "$SESSION" 2>/dev/null && tmux list-windows -t "$SESSION" -F '#W' | grep -qx "$1"
+}
+
+# The asset review server: /visual/ = <main>/art/concepts, /audio/ =
+# <main>/audio/concepts; old /<ID>/ links redirect into /visual/.
+start_asset_web() {
+  if window_running "$ASSET_WEB"; then echo "  $ASSET_WEB already running"; return; fi
+  [[ -f "$ASSET_WEB_PY" ]] || { echo "  warning: $ASSET_WEB_PY missing — no asset server"; return; }
+  if (exec 3<>"/dev/tcp/127.0.0.1/$ASSET_WEB_PORT") 2>/dev/null; then
+    echo "  $ASSET_WEB: port $ASSET_WEB_PORT is already in use by another process"
+    echo "    (an old art-web window? find it with: ss -ltnp 'sport = :$ASSET_WEB_PORT'); not starting"
+    return
+  fi
+  local cmd
+  cmd="python3 $(printf %q "$ASSET_WEB_PY") --port $ASSET_WEB_PORT --legacy visual"
+  cmd+=" --section visual=$(printf %q "$MAIN/art/concepts") --section audio=$(printf %q "$MAIN/audio/concepts")"
+  if tmux has-session -t "$SESSION" 2>/dev/null; then
+    tmux new-window -d -t "$SESSION" -n "$ASSET_WEB" -c "$MAIN" "$cmd"
+  else
+    tmux new-session -d -s "$SESSION" -n "$ASSET_WEB" -c "$MAIN" "$cmd"
+  fi
+  echo "  $ASSET_WEB → http://localhost:$ASSET_WEB_PORT/"
+}
+
+case "${1:-}" in
+  up)
+    shift; preflight
+    roles=(); web=0
+    for a in "$@"; do
+      if [[ $a == art ]]; then roles+=("${ART_ROLES[@]}"); web=1
+      elif [[ $a == "$ASSET_WEB" ]]; then web=1
+      else roles+=("$a"); fi
+    done
+    ((${#roles[@]} || web)) || roles=("${ALL_ROLES[@]}")
+    echo "session $SESSION (trunk: $(trunk), beads: $BEADS_DIR)"
+    for r in "${roles[@]}"; do
+      [[ " ${KNOWN_ROLES[*]} " == *" $r "* ]] || die "unknown role: $r"
+      start_role "$r"
+    done
+    ((web)) && start_asset_web
+    echo "attach with: agent-team attach   (Ctrl-b n / p to switch roles)"
+    ;;
+  attach) exec tmux attach -t "$SESSION" ;;
+  down)
+    shift
+    if (($# == 0)); then
+      tmux kill-session -t "$SESSION" && echo "stopped $SESSION (worktrees kept in $WT_ROOT)"
+    else
+      wins=(); for a in "$@"; do
+        if [[ $a == art ]]; then wins+=("${ART_ROLES[@]}" "$ASSET_WEB"); else wins+=("$a"); fi
+      done
+      for w in "${wins[@]}"; do
+        if window_running "$w"; then tmux kill-window -t "$SESSION:$w" && echo "  stopped $w"
+        else echo "  $w not running"; fi
+      done
+    fi
+    ;;
+  status)
+    for s in spec ready review test brief concept pick produce pr; do
+      printf '%-8s %s\n' "$s" "$(br list -l "stage:$s" --json 2>/dev/null | grep -o '"id":' | wc -l)"
+    done
+    printf '%-8s %s\n' "human" "$(br list -l needs-human --json 2>/dev/null | grep -o '"id":' | wc -l)"
+    echo "--- in progress:"; br list --status in_progress 2>/dev/null || true
+    tmux has-session -t "$SESSION" 2>/dev/null && { echo "--- running:"; tmux list-windows -t "$SESSION" -F '  #W'; } || echo "--- session not running"
+    ;;
+  prune)
+    tmux has-session -t "$SESSION" 2>/dev/null && die "stop the session first (agent-team down)"
+    read -rp "remove worktrees under $WT_ROOT? [y/N] " a; [[ $a == y ]] || exit 0
+    for r in "${KNOWN_ROLES[@]}"; do
+      [[ -d "$WT_ROOT/$r" ]] && git -C "$MAIN" worktree remove "$WT_ROOT/$r" && echo "  removed $r"
+    done
+    ;;
+  *) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+esac
