@@ -100,6 +100,40 @@ fn the_planet_starts_lower_right_partly_cut_off() {
 }
 
 #[test]
+fn the_planet_disc_starts_below_the_lowest_brick_row() {
+    use crate::bricks::grid::{brick_y, BRICK_HEIGHT};
+    use crate::levels::MAX_ROWS;
+    // The shipped planet: a 520 px disc centred in its 640 px image.
+    let (w, h, rgba) = crate::test_support::shipped_png(planet().path);
+    assert_eq!((w, h), (640, 640));
+    let opaque_rows: Vec<u32> = (0..h)
+        .filter(|y| (0..w).any(|x| rgba[((y * w + x) * 4 + 3) as usize] > 0))
+        .collect();
+    let disc_top_in_image = *opaque_rows.first().unwrap() as f32;
+    let disc_top = planet().start.y + h as f32 / 2.0 - disc_top_in_image;
+    let lowest_brick_bottom = brick_y(MAX_ROWS - 1) - BRICK_HEIGHT / 2.0;
+    assert!(
+        disc_top < lowest_brick_bottom,
+        "disc top {disc_top} vs lowest brick bottom {lowest_brick_bottom}"
+    );
+    let (world, _) = crop_to_well(planet().start, Vec2::splat(640.0)).unwrap();
+    assert!(world.height() > 320.0, "most of it still shows");
+}
+
+#[test]
+fn the_glow_mask_at_its_peak_stays_within_the_composite_budget() {
+    let glow = LAYERS.iter().find(|l| l.glow).unwrap();
+    let (_, _, rgba) = crate::test_support::shipped_png(glow.path);
+    let brightest = rgba.as_chunks::<4>().0.iter().map(|p| p[3]).max().unwrap() as f32 / 255.0;
+    assert!(
+        brightest * GLOW_PEAK <= GLOW_COMPOSITE_MAX + 1e-3,
+        "{brightest} x {GLOW_PEAK}"
+    );
+    // A strike still outshines the breathing.
+    const { assert!(GLOW_PEAK >= GLOW_BREATH_TOP) };
+}
+
+#[test]
 fn cropping_keeps_every_pixel_inside_the_well() {
     let well = well();
     let size = Vec2::splat(640.0);

@@ -104,10 +104,13 @@ pub(crate) const LAYERS: [LayerSpec; LAYER_COUNT] = [
         speed: 2.0,
         tiled: false,
         glow: false,
-        // Lower right, its centre 100 px inside the right edge.
+        // Lower right, its centre 100 px inside the right edge and 160 px
+        // above the bottom: the 520 px disc's top (y -120) clears the
+        // lowest row a 10-row level can have (bottom y -97.5), so it never
+        // starts among the bricks.
         start: Vec2::new(
             PLAYFIELD_WIDTH / 2.0 - 100.0,
-            -PLAYFIELD_HEIGHT / 2.0 + 200.0,
+            -PLAYFIELD_HEIGHT / 2.0 + 160.0,
         ),
     },
 ];
@@ -191,13 +194,19 @@ pub(crate) const GLOW_BREATH_SECS: f32 = 5.0;
 /// The brightest a strike gets: capped below full so the brick area stays
 /// calm (the art also dims the forks behind the brick rows).
 ///
-/// Why 0.85: style.md keeps the background under ~12% contrast behind the
+/// Why 0.5: style.md keeps the background under ~12% contrast behind the
 /// brick area. The glow is the mask's alpha times this tint alpha, and the
-/// placeholder `space_l1_glow.png` peaks at alpha 0.47. So a strike tops out
-/// at about 0.85 × 0.47 ≈ 0.40 composited, on the brightest forks only, and
-/// most of the mask is far dimmer. Re-check this value against the cap when
-/// the sim-rdl.10 mask replaces the placeholder: a brighter mask needs a lower peak.
-pub(crate) const GLOW_PEAK: f32 = 0.85;
+/// final sim-rdl.10 `space_l1_glow.png` peaks at alpha 0.80, so a strike
+/// tops out at 0.5 × 0.80 = 0.40 composited ([`GLOW_COMPOSITE_MAX`], the
+/// budget the placeholder was tuned to), on the brightest forks only and for
+/// under a second. Measured over the brick area at the worst drift, a strike
+/// adds at most ~0.21 relative luminance on those forks and ~2.5% on
+/// average (sim-2cs). A brighter mask needs a lower peak.
+pub(crate) const GLOW_PEAK: f32 = 0.5;
+/// The most the glow mask may ever be composited at: its brightest texel's
+/// alpha times [`GLOW_PEAK`] (checked against the shipped mask in tests).
+#[cfg(test)]
+pub(crate) const GLOW_COMPOSITE_MAX: f32 = 0.40;
 /// Seconds between strikes (random in this range), the flicker's length
 /// and flash count ranges, and the fade back to breathing.
 pub(crate) const STRIKE_GAP_SECS: (f32, f32) = (6.0, 15.0);
