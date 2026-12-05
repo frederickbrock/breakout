@@ -21,6 +21,10 @@ Only needs Python 3.10+ and Pillow (stdlib urllib for HTTP). Run with
   recolor IN OUT --color HEX tint a (greyscale-ish) sprite into a colour variant
   pack   OUT FRAME...        grid sprite sheet + OUT.json layout (TextureAtlasLayout::from_grid)
   verify FILE --size WxH     check dimensions / alpha / file size; exit 1 on failure
+                             (--slice l,t,r,b: also the 9-slice checks)
+  slice-preview IMG --slice l,t,r,b
+                             render a 9-slice frame at the look-check sizes × UiScales
+                             into one contact-sheet PNG
 
 Concepts dir: --concepts-dir, else $ART_CONCEPTS_DIR, else ./art/concepts.
 API key: $OPENROUTER_API_KEY (OpenRouter only).
@@ -46,7 +50,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 
-from PIL import Image, ImageChops, ImageDraw, ImageOps
+from PIL import Image, ImageChops, ImageDraw, ImageOps, ImageStat
 
 API = "https://openrouter.ai/api/v1"
 COMFY_DEFAULT_URL = "http://127.0.0.1:8188"
@@ -1048,6 +1052,9 @@ def fit(img: Image.Image, size: tuple[int, int], how: str, pixel: bool) -> Image
 
 
 def cmd_process(args):
+    ins = parse_slice(args.slice) if args.slice else None
+    if ins and args.trim:
+        die("--trim would cut into the 9-slice insets; a frame keeps its exact size (drop --trim)")
     img = Image.open(args.input)
     img = remove_bg(img, args.bg, parse_hex(args.key_color), args.tolerance)
     if args.trim:
@@ -1056,6 +1063,11 @@ def cmd_process(args):
             img = img.crop(bbox)
     if args.size:
         img = fit(img, parse_size(args.size), args.fit, args.pixel)
+    if ins:
+        fit_problem = slice_fit_problem(img.size, ins)
+        if fit_problem:
+            die(fit_problem)
+        img = even_slice_size(img, ins)
     Path(args.output).parent.mkdir(parents=True, exist_ok=True)
     img.save(args.output, optimize=True)
     print(json.dumps({"output": args.output, "size": list(img.size)}))
@@ -1120,8 +1132,190 @@ def cmd_verify(args):
     kb = p.stat().st_size / 1024
     if args.max_kb and kb > args.max_kb:
         problems.append(f"{kb:.0f} KB > {args.max_kb} KB")
+    if args.slice:
+        problems += slice_problems(img, parse_slice(args.slice), args.tile_sides)
     print(json.dumps({"file": str(p), "size": list(img.size), "mode": img.mode, "kb": round(kb, 1), "problems": problems}))
     sys.exit(1 if problems else 0)
+
+
+# ---------------------------------------------------------------- 9-slice
+
+# A 9-slice frame: corners fixed, sides stretched along one axis, centre both
+# ways. Insets are (left, top, right, bottom) in image pixels, authored at 2×.
+# Uniformity is the standard deviation of premultiplied RGBA (0-255), so a
+# transparent centre counts as flat whatever RGB its pixels hold. Up to 4.0
+# allows PNG/resampling noise; a visible gradient is far above it.
+SLICE_MAX_STD = 4.0
+# The engine side (Bevy's TextureSlicer): corners never grow past this, so a
+# 2× frame shows its corners at 1× logical size.
+SLICE_MAX_CORNER_SCALE = 0.5
+# Look-check node sizes in logical px (width, height), and the UiScales.
+SLICE_PREVIEW_SIZES = (("button", (240, 56)), ("panel", (300, 500)), ("card", (600, 120)))
+SLICE_PREVIEW_SCALES = (1.0, 1.25, 1.5)
+
+
+def parse_slice(s: str) -> tuple[int, int, int, int]:
+    try:
+        ins = tuple(int(v) for v in s.split(","))
+    except ValueError:
+        ins = ()
+    if len(ins) != 4 or min(ins) < 0:
+        die(f"bad --slice {s!r}: want l,t,r,b (four non-negative ints)")
+    return ins
+
+
+def slice_fit_problem(size: tuple[int, int], ins: tuple[int, int, int, int]) -> str | None:
+    l, t, r, b = ins
+    w, h = size
+    if w > l + r and h > t + b:
+        return None
+    return f"insets: {l}+{r} x {t}+{b} don't fit a {w}x{h} image (it must be larger than l+r by t+b)"
+
+
+def _std(img: Image.Image) -> float:
+    return max(ImageStat.Stat(img).stddev) if img.width and img.height else 0.0
+
+
+def slice_problems(img: Image.Image, ins: tuple[int, int, int, int], tile_sides: bool = False) -> list[str]:
+    """Every 9-slice check that fails, each prefixed with its name
+    (insets / even / centre / sides / corners)."""
+    img = img.convert("RGBA")
+    fit = slice_fit_problem(img.size, ins)
+    if fit:
+        return [fit]
+    l, t, r, b = ins
+    w, h = img.size
+    problems = []
+    odd = [f"{n} {v}" for n, v in zip(("width", "height", "left", "top", "right", "bottom"), (w, h, *ins)) if v % 2]
+    if odd:
+        problems.append("even: authored at 2x, sizes and insets must be even (odd: " + ", ".join(odd) + ")")
+    pm = img.convert("RGBa")  # premultiplied: transparent pixels compare equal
+    centre = _std(pm.crop((l, t, w - r, h - b)))
+    if centre > SLICE_MAX_STD:
+        problems.append(f"centre: not flat (std {centre:.1f} > {SLICE_MAX_STD}); no gradient or texture in the centre")
+    if not tile_sides:
+        strips = {
+            "top": [pm.crop((l, y, w - r, y + 1)) for y in range(t)],
+            "bottom": [pm.crop((l, y, w - r, y + 1)) for y in range(h - b, h)],
+            "left": [pm.crop((x, t, x + 1, h - b)) for x in range(l)],
+            "right": [pm.crop((x, t, x + 1, h - b)) for x in range(w - r, w)],
+        }
+        for side, lines in strips.items():
+            worst = max((_std(line) for line in lines), default=0.0)
+            if worst > SLICE_MAX_STD:
+                problems.append(f"sides: {side} side changes along its stretch axis (std {worst:.1f} > {SLICE_MAX_STD});"
+                                " pass --tile-sides for a seamless tiled pattern")
+    alpha = img.getchannel("A")
+    corners = {
+        "top-left": (0, 0, l, t), "top-right": (w - r, 0, w, t),
+        "bottom-left": (0, h - b, l, h), "bottom-right": (w - r, h - b, w, h),
+    }
+    for name, box in corners.items():
+        region = alpha.crop(box)
+        if not region.width or not region.height or region.getextrema()[1] < 250:
+            problems.append(f"corners: {name} corner has no opaque line pixels")
+    return problems
+
+
+def even_slice_size(img: Image.Image, ins: tuple[int, int, int, int]) -> Image.Image:
+    """Pads an odd width/height to even by repeating the middle column/row of
+    the centre (flat by contract), so the insets and edges stay exact."""
+    l, t, r, b = ins
+    if img.width % 2:
+        x = l + (img.width - l - r) // 2
+        out = Image.new(img.mode, (img.width + 1, img.height))
+        out.paste(img.crop((0, 0, x + 1, img.height)), (0, 0))
+        out.paste(img.crop((x, 0, img.width, img.height)), (x + 1, 0))
+        img = out
+    if img.height % 2:
+        y = t + (img.height - t - b) // 2
+        out = Image.new(img.mode, (img.width, img.height + 1))
+        out.paste(img.crop((0, 0, img.width, y + 1)), (0, 0))
+        out.paste(img.crop((0, y, img.width, img.height)), (0, y + 1))
+        img = out
+    return img
+
+
+def render_slice(img: Image.Image, ins: tuple[int, int, int, int], node: tuple[int, int], ui_scale: float,
+                 tile_sides: bool = False) -> Image.Image:
+    """What Bevy's UI slicer draws for a node of `node` logical px at `ui_scale`:
+    corners scale by min(node/image, max_corner_scale) × ui_scale, sides
+    stretch (or tile) along their axis, the centre stretches both ways."""
+    img = img.convert("RGBA")
+    l, t, r, b = ins
+    w, h = img.size
+    out_w, out_h = round(node[0] * ui_scale), round(node[1] * ui_scale)
+    k = min(node[0] / w, node[1] / h, SLICE_MAX_CORNER_SCALE) * ui_scale
+    L, T, R, B = (round(v * k) for v in ins)
+    inner_w, inner_h = max(out_w - L - R, 0), max(out_h - T - B, 0)
+    out = Image.new("RGBA", (out_w, out_h), (0, 0, 0, 0))
+
+    def put(box, size, at, tile_axis=None):
+        if size[0] <= 0 or size[1] <= 0 or box[2] <= box[0] or box[3] <= box[1]:
+            return
+        part = img.crop(box)
+        if tile_axis is None:
+            out.alpha_composite(part.resize(size, Image.LANCZOS), at)
+            return
+        # Tile at the corner scale along the axis, like SliceScaleMode::Tile.
+        unit = (max(round(part.width * k), 1), size[1]) if tile_axis == "x" else (size[0], max(round(part.height * k), 1))
+        piece = part.resize(unit, Image.LANCZOS)
+        strip = Image.new("RGBA", size, (0, 0, 0, 0))
+        for o in range(0, size[0] if tile_axis == "x" else size[1], unit[0] if tile_axis == "x" else unit[1]):
+            strip.alpha_composite(piece, (o, 0) if tile_axis == "x" else (0, o))
+        out.alpha_composite(strip, at)
+
+    tx = "x" if tile_sides else None
+    ty = "y" if tile_sides else None
+    put((0, 0, l, t), (L, T), (0, 0))
+    put((w - r, 0, w, t), (R, T), (out_w - R, 0))
+    put((0, h - b, l, h), (L, B), (0, out_h - B))
+    put((w - r, h - b, w, h), (R, B), (out_w - R, out_h - B))
+    put((l, 0, w - r, t), (inner_w, T), (L, 0), tx)
+    put((l, h - b, w - r, h), (inner_w, B), (L, out_h - B), tx)
+    put((0, t, l, h - b), (L, inner_h), (0, T), ty)
+    put((w - r, t, w, h - b), (R, inner_h), (out_w - R, T), ty)
+    put((l, t, w - r, h - b), (inner_w, inner_h), (L, T))
+    return out
+
+
+def slice_preview_sheet(img: Image.Image, ins: tuple[int, int, int, int], title: str,
+                        tile_sides: bool = False) -> Image.Image:
+    """One PNG: a row per look-check size, a column per UiScale, each cell
+    labelled, on a dark backdrop so transparent parts read as such."""
+    pad, label_h, bg = 16, 18, (26, 31, 38, 255)
+    cells = [[render_slice(img, ins, size, sc, tile_sides) for sc in SLICE_PREVIEW_SCALES]
+             for _, size in SLICE_PREVIEW_SIZES]
+    col_w = [max(row[c].width for row in cells) for c in range(len(SLICE_PREVIEW_SCALES))]
+    row_h = [max(cell.height for cell in row) for row in cells]
+    sheet = Image.new("RGBA", (pad + sum(cw + pad for cw in col_w),
+                               pad + label_h + sum(rh + label_h + pad for rh in row_h)), bg)
+    draw = ImageDraw.Draw(sheet)
+    draw.text((pad, pad // 2), title, fill=(221, 230, 241, 255))
+    y = pad + label_h
+    for (name, size), row, rh in zip(SLICE_PREVIEW_SIZES, cells, row_h):
+        x = pad
+        for sc, cell, cw in zip(SLICE_PREVIEW_SCALES, row, col_w):
+            draw.text((x, y), f"{name} {size[0]}x{size[1]} @ UiScale {sc}", fill=(138, 154, 171, 255))
+            sheet.alpha_composite(cell, (x, y + label_h))
+            x += cw + pad
+        y += rh + label_h + pad
+    return sheet
+
+
+def cmd_slice_preview(args):
+    img = Image.open(args.image).convert("RGBA")
+    ins = parse_slice(args.slice)
+    fit = slice_fit_problem(img.size, ins)
+    if fit:
+        die(fit)
+    out = Path(args.out) if args.out else concepts_dir(args) / "_slice" / f"{Path(args.image).stem}.png"
+    title = (f"{Path(args.image).name} {img.width}x{img.height} slice {args.slice}"
+             f" · max_corner_scale {SLICE_MAX_CORNER_SCALE}" + (" · tiled sides" if args.tile_sides else ""))
+    out.parent.mkdir(parents=True, exist_ok=True)
+    slice_preview_sheet(img, ins, title, args.tile_sides).save(out, optimize=True)
+    print(json.dumps({"output": str(out), "sizes": [list(s) for _, s in SLICE_PREVIEW_SIZES],
+                      "ui_scales": list(SLICE_PREVIEW_SCALES)}))
 
 
 # ---------------------------------------------------------------- CLI
@@ -1431,6 +1625,9 @@ def main(argv: list[str] | None = None):
     pr.add_argument("--trim", action="store_true")
     pr.add_argument("--fit", choices=["contain", "cover", "stretch"], default="contain")
     pr.add_argument("--pixel", action="store_true", help="nearest-neighbour resampling (pixel art)")
+    pr.add_argument("--slice", metavar="L,T,R,B",
+                    help="9-slice frame: keep the exact size (no --trim), pad odd sizes to even in the centre,"
+                         " reject insets that don't fit")
     pr.set_defaults(fn=cmd_process)
 
     rc = sub.add_parser("recolor")
@@ -1452,7 +1649,16 @@ def main(argv: list[str] | None = None):
     v.add_argument("--size")
     v.add_argument("--alpha", action="store_true")
     v.add_argument("--max-kb", type=float)
+    v.add_argument("--slice", metavar="L,T,R,B", help="also run the 9-slice checks (insets, even, centre, sides, corners)")
+    v.add_argument("--tile-sides", action="store_true", help="sides tile (a seamless pattern): skip the sides check")
     v.set_defaults(fn=cmd_verify)
+
+    sp = sub.add_parser("slice-preview", help="a 9-slice frame at the look-check sizes x UiScales, one PNG")
+    sp.add_argument("image")
+    sp.add_argument("--slice", metavar="L,T,R,B", required=True)
+    sp.add_argument("--tile-sides", action="store_true", help="tile the sides instead of stretching them")
+    sp.add_argument("--out", help="PNG path (default: <concepts>/_slice/<image stem>.png)")
+    sp.set_defaults(fn=cmd_slice_preview)
 
     args = ap.parse_args(argv)
     args.fn(args)
