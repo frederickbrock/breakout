@@ -1,10 +1,10 @@
 //! Image assets: one place that loads every sprite handle ([`GameSprites`])
-//! and the global play-area background.
+//! and the global play-area background (a flat [`theme::WELL`] fill).
 //!
 //! Sprites live at `assets/sprites/<name>.png` (the art pipeline's layout).
 //!
 //! Two plugins:
-//! - [`SpritesPlugin`] loads the handles and draws the background. It's
+//! - [`SpritesPlugin`] loads the handles and spawns the background. It's
 //!   registered from `main()`, so the headless test app (no image loaders)
 //!   doesn't need it.
 //! - [`SkinPlugin`] (in `add_game`) swaps an entity's shape look for its
@@ -29,12 +29,13 @@
 //! particles sit on top), and shield deflects are shown by particles.
 //!
 //! [`SpritesPlugin`] loads every handle once at `Startup` into the
-//! [`GameSprites`] resource (background, ball, paddle prongs and field,
+//! [`GameSprites`] resource (ball, paddle prongs and field,
 //! power-up icon, one image per brick material and its damage plates, the two
-//! frame panels) and spawns the global [`Background`], sized to the playfield well. The side panels hold the
+//! frame panels) and spawns the global [`Background`]: no image, a plain
+//! [`theme::WELL`] fill sized to the playfield well. The side panels hold the
 //! steel frame ([`crate::frame`]), skinned with `frame_left`/`frame_right`.
 //! The parallax layers ([`crate::parallax`]) load here too and draw over the
-//! background; with their images missing the background shows as before.
+//! background; with their images missing the well shows that flat colour.
 //! Each special brick's behaviour outline ([`crate::bricks::outline`]) draws
 //! its painted frame once that image is loaded, and keeps its coded strips
 //! until then (or for good, if the file is missing).
@@ -56,7 +57,6 @@ use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 
 /// Paths relative to `assets/`.
-const BACKGROUND_PATH: &str = "sprites/background.png";
 const BALL_PATH: &str = "sprites/ball.png";
 const PRONG_LEFT_PATH: &str = "sprites/paddle_prong_left.png";
 const PRONG_RIGHT_PATH: &str = "sprites/paddle_prong_right.png";
@@ -172,7 +172,6 @@ const BACKGROUND_Z: f32 = -10.0;
 /// Handles to every image the game draws. Loaded once at startup.
 #[derive(Resource)]
 pub struct GameSprites {
-    pub background: Handle<Image>,
     pub ball: Handle<Image>,
     /// Already mirrored in the file: no `flip_x` needed.
     pub prong_left: Handle<Image>,
@@ -212,7 +211,6 @@ impl GameSprites {
     /// Every handle, e.g. to wait for them all to load.
     pub fn all(&self) -> impl Iterator<Item = &Handle<Image>> {
         [
-            &self.background,
             &self.ball,
             &self.prong_left,
             &self.prong_right,
@@ -258,8 +256,9 @@ impl GameSprites {
     }
 }
 
-/// The playfield-well background, sized to the well (the side panels stay
-/// clear colour). Global (not scoped to a run), so the menus show it too.
+/// The playfield-well background: a flat [`theme::WELL`] sprite sized to the
+/// well (the side panels stay clear colour), under the parallax layers.
+/// Global (not scoped to a run), so the menus show it too.
 #[derive(Component)]
 pub struct Background;
 
@@ -277,7 +276,6 @@ fn load_sprites(
     mut layouts: ResMut<Assets<TextureAtlasLayout>>,
 ) {
     commands.insert_resource(GameSprites {
-        background: assets.load(BACKGROUND_PATH),
         ball: assets.load(BALL_PATH),
         prong_left: assets.load(PRONG_LEFT_PATH),
         prong_right: assets.load(PRONG_RIGHT_PATH),
@@ -554,14 +552,10 @@ fn skin_bricks(
     }
 }
 
-fn spawn_background(mut commands: Commands, sprites: Res<GameSprites>) {
+fn spawn_background(mut commands: Commands) {
     commands.spawn((
         Background,
-        Sprite {
-            image: sprites.background.clone(),
-            custom_size: Some(Vec2::new(PLAYFIELD_WIDTH, PLAYFIELD_HEIGHT)),
-            ..default()
-        },
+        Sprite::from_color(theme::WELL, Vec2::new(PLAYFIELD_WIDTH, PLAYFIELD_HEIGHT)),
         Transform::from_xyz(0.0, 0.0, BACKGROUND_Z),
     ));
 }
