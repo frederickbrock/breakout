@@ -187,7 +187,9 @@ case "${1:-}" in
     tmux has-session -t "$SESSION" 2>/dev/null && die "stop the session first (agent-team down)"
     read -rp "remove worktrees under $WT_ROOT? [y/N] " a; [[ $a == y ]] || exit 0
     for r in "${KNOWN_ROLES[@]}"; do
-      [[ -d "$WT_ROOT/$r" ]] && git -C "$MAIN" worktree remove "$WT_ROOT/$r" && echo "  removed $r"
+      if [[ -d "$WT_ROOT/$r" ]]; then
+        git -C "$MAIN" worktree remove "$WT_ROOT/$r" && echo "  removed $r"
+      fi
     done
     ;;
   *) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
