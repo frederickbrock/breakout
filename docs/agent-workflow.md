@@ -31,7 +31,7 @@ flowchart LR
     subgraph ART["🎨 Art team"]
         direction TB
         AD["art-director<br/><i>brief + style guide</i>"]
-        CA["concept-artist<br/><i>generates rounds via OpenRouter</i>"]
+        CA["concept-artist<br/><i>generates rounds on local ComfyUI<br/>(tiles via OpenRouter)</i>"]
         AP["asset-producer<br/><i>cut-out, resize, recolour, pack</i>"]
     end
 
