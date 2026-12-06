@@ -28,7 +28,8 @@ never touch git, game code, or `assets/`.
    picked or shipped image), `tile` (a tiling background or parallax layer),
    `transparent` (a sprite that needs a cut-out), or else `sprite`. Use
    `art.backend_by_workflow.<kind>`, falling back to `art.backend`
-   (`openrouter` default). For `comfy`, use `art.comfy.workflows.<kind>`
+   (`openrouter` when the key is missing; this repo sets `comfy`, with
+   `tile` on `openrouter`, since sim-7bu.5). For `comfy`, use `art.comfy.workflows.<kind>`
    (else `art.comfy.workflow`) with `art.comfy.{url,variations}`; paths are
    relative to the main checkout. Name the kind and backend in the `[round]`
    comment. A `ref` round on openrouter passes the image as `--ref`.
