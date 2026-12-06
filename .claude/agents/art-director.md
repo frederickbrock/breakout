@@ -106,7 +106,7 @@ img2img on local ComfyUI from an existing image, whatever `art.backend` is.
 - Style guide changes only with the user; mention which open briefs they
   affect.
 - **Backend.** Concept rounds run on `art.backend` in `.claude/workflow.yaml`:
-  `openrouter` (paid; the default when the key is missing) or `comfy` (local
+  `openrouter` (paid; the default when `art.backend` is unset) or `comfy` (local
   ComfyUI, $0, needs the `comfyui` user service; workflow files in
   `art/comfy/`), overridden per kind of round by `art.backend_by_workflow`.
   This repo runs `comfy` for sprite, transparent and ref rounds and keeps
