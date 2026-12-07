@@ -141,6 +141,16 @@ mod imp {
         fn heading(&mut self, text: &str) {
             self.0.label(egui::RichText::new(text).strong());
         }
+        fn choice(&mut self, label: &str, value: &mut usize, options: &[String]) {
+            let selected = options.get(*value).cloned().unwrap_or_default();
+            egui::ComboBox::from_label(label)
+                .selected_text(selected)
+                .show_ui(self.0, |ui| {
+                    for (i, option) in options.iter().enumerate() {
+                        ui.selectable_value(value, i, option);
+                    }
+                });
+        }
     }
 
     /// The Actions buttons; each click queues a [`DevAction`].

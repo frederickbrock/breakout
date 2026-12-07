@@ -1,8 +1,10 @@
-//! The console's Bricks and Power-ups sections, written against [`Controls`]
+//! The console's Bricks and Power-ups sections, and the Actions section's
+//! galaxy/planet jump picker ([`jump_picker`]), written against [`Controls`]
 //! rather than egui directly, so a headless test can drive every control.
 
 use std::ops::RangeInclusive;
 
+use crate::levels::{CampaignLevels, LevelPos};
 use crate::tuning::{BrickTuning, PowerUpTuning, MAX_BLAST_RADIUS};
 
 /// Marks a control whose value only reaches bricks spawned after the change.
@@ -15,6 +17,8 @@ pub(super) trait Controls {
     fn toggle(&mut self, label: &str, value: &mut bool);
     /// A sub-heading inside a section.
     fn heading(&mut self, text: &str);
+    /// Pick one of `options` (by index).
+    fn choice(&mut self, label: &str, value: &mut usize, options: &[String]);
 }
 
 fn u8_control(c: &mut impl Controls, label: &str, value: &mut u8, range: RangeInclusive<u8>) {
@@ -116,4 +120,22 @@ pub(super) fn powerups(c: &mut impl Controls, p: &mut PowerUpTuning) {
     c.f32("duration (s)", &mut s.duration, 1.0..=30.0);
     c.f32("width multiplier", &mut s.width_multiplier, 1.0..=3.0);
     c.f32("spawn weight", &mut s.weight, 0.0..=10.0);
+}
+
+/// The Actions section's jump target: a galaxy, then one of its planets. Both
+/// stay in range (the level is clamped when the galaxy changes).
+pub(super) fn jump_picker(c: &mut impl Controls, campaign: &CampaignLevels, pick: &mut LevelPos) {
+    if campaign.is_empty() {
+        return;
+    }
+    let galaxies: Vec<String> = campaign.0.iter().map(|g| g.name.clone()).collect();
+    pick.galaxy = pick.galaxy.min(galaxies.len() - 1);
+    c.choice("galaxy", &mut pick.galaxy, &galaxies);
+    let planets: Vec<String> = campaign.0[pick.galaxy]
+        .levels
+        .iter()
+        .map(|l| l.name.clone())
+        .collect();
+    pick.level = pick.level.min(planets.len().saturating_sub(1));
+    c.choice("planet", &mut pick.level, &planets);
 }
