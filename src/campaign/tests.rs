@@ -80,33 +80,6 @@ fn elapsed(app: &App) -> f32 {
         .elapsed_secs()
 }
 
-/// The shipped campaign's galaxies, their levels read from `assets/levels/`
-/// in manifest order.
-fn shipped_campaign() -> CampaignLevels {
-    let manifest = crate::levels::parse_campaign(include_str!("../../assets/levels/campaign.txt"));
-    assert_eq!(manifest.issues, []);
-    CampaignLevels(
-        manifest
-            .galaxies
-            .iter()
-            .map(|g| GalaxyDef {
-                name: g.name.clone(),
-                levels: g
-                    .levels
-                    .iter()
-                    .map(|file| {
-                        let path = format!("assets/levels/{file}");
-                        level(
-                            &std::fs::read_to_string(&path)
-                                .unwrap_or_else(|e| panic!("{path}: {e}")),
-                        )
-                    })
-                    .collect(),
-            })
-            .collect(),
-    )
-}
-
 /// Two galaxies: Alpha (levels A1, A2) then Beta (B1), one brick each.
 fn two_galaxies() -> CampaignLevels {
     CampaignLevels(vec![

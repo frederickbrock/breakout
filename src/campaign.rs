@@ -24,6 +24,10 @@
 //! ball's re-anchor) observe; score and lives carry over. The ball speed
 //! ramp starts over in each galaxy (`ball::speed_factor`).
 //!
+//! The dev console can jump to any level ([`jump_to`]): it shows that
+//! level's cards the same way (a GALAXY card when the galaxy changes) and its
+//! start is flagged `dev`.
+//!
 //! The card's timer only ticks in `LevelClear`, so pausing during a card
 //! freezes it, and resuming returns to the card (`game_state::PausedFrom`).
 //! A card is not state-scoped to `LevelClear` (pausing would delete it): it
@@ -70,7 +74,11 @@ impl CurrentPlace {
 /// The level in play has no bricks left. Triggered by `ball_movement`;
 /// [`on_level_cleared`] decides between the next level and a win.
 #[derive(Event)]
-pub(crate) struct LevelCleared;
+pub(crate) struct LevelCleared {
+    /// Cleared by a dev action (SkipLevel): the next level's start won't
+    /// move the checkpoint.
+    pub(crate) dev: bool,
+}
 
 /// Per-level reset broadcast: fired by `start_run` for the run's first
 /// level (after
@@ -80,6 +88,9 @@ pub(crate) struct LevelCleared;
 #[derive(Event, Clone, Copy, Debug)]
 pub(crate) struct LevelStarted {
     pub(crate) index: usize,
+    /// Started by a dev console action (jump, skip, rebuild): `progress`
+    /// doesn't move the checkpoint for it.
+    pub(crate) dev: bool,
 }
 
 /// The pending move to the next level while its cards are up.
@@ -96,6 +107,8 @@ pub(crate) struct LevelTransition {
     pub(crate) sector_card: Option<String>,
     /// The board is already spawned (the run's intro): only drop the card.
     pub(crate) spawned: bool,
+    /// Reached by a dev action: its [`LevelStarted`] carries `dev`.
+    pub(crate) dev: bool,
 }
 
 /// The root of the between-levels sector card.
@@ -187,19 +200,29 @@ fn spawn_sector_card(commands: &mut Commands, text: &str) {
     ));
 }
 
+/// How [`show_cards`] shows a level.
+#[derive(Clone, Copy)]
+struct Cards {
+    /// Its board is already up (the run's intro).
+    spawned: bool,
+    /// Show the GALAXY card before the SECTOR card.
+    galaxy_card: bool,
+    /// Reached by a dev action: its start is flagged `dev`.
+    dev: bool,
+}
+
 /// Puts up the cards for the level `slot` at campaign index `next` (a
-/// GALAXY card first if it opens its galaxy, then its SECTOR card) and
-/// enters [`PlayState::LevelClear`] until they are done. `spawned`: its
-/// board is already up (the run's intro).
+/// GALAXY card first if `cards.galaxy_card`, then its SECTOR card) and
+/// enters [`PlayState::LevelClear`] until they are done.
 fn show_cards(
     commands: &mut Commands,
     next_play: &mut NextState<PlayState>,
     next: usize,
     slot: CampaignSlot,
-    spawned: bool,
+    cards: Cards,
 ) {
     let sector = sector_card_text(slot.pos.level, &slot.def.name);
-    let sector_card = if slot.pos.level == 0 {
+    let sector_card = if cards.galaxy_card {
         spawn_sector_card(commands, &galaxy_card_text(slot.pos.galaxy, &slot.galaxy));
         Some(sector)
     } else {
@@ -211,7 +234,8 @@ fn show_cards(
         next,
         slot,
         sector_card,
-        spawned,
+        spawned: cards.spawned,
+        dev: cards.dev,
     });
     next_play.set(PlayState::LevelClear);
 }
@@ -230,14 +254,25 @@ pub(crate) fn show_intro_cards(
         return;
     }
     if let Some(slot) = campaign_slot(campaign, start) {
-        show_cards(commands, next_play, start, slot, true);
+        let galaxy_card = slot.pos.level == 0;
+        show_cards(
+            commands,
+            next_play,
+            start,
+            slot,
+            Cards {
+                spawned: true,
+                galaxy_card,
+                dev: false,
+            },
+        );
     }
 }
 
 /// Ends the run as won after the final galaxy's last level; otherwise shows
 /// the next level's cards.
 fn on_level_cleared(
-    _on: On<LevelCleared>,
+    on: On<LevelCleared>,
     mut commands: Commands,
     current: Res<CurrentLevel>,
     campaign: Option<Res<CampaignLevels>>,
@@ -247,8 +282,66 @@ fn on_level_cleared(
     let next = current.0 + 1;
     match campaign_slot(campaign.as_deref(), next) {
         None => end_run(&mut commands, &mut next_app, GameOutcome::Won),
-        Some(slot) => show_cards(&mut commands, &mut next_play, next, slot, false),
+        Some(slot) => {
+            let galaxy_card = slot.pos.level == 0;
+            show_cards(
+                &mut commands,
+                &mut next_play,
+                next,
+                slot,
+                Cards {
+                    spawned: false,
+                    galaxy_card,
+                    dev: on.dev,
+                },
+            );
+        }
     }
+}
+
+/// Dev console jump: puts up the cards for level `to` (a GALAXY card when its
+/// galaxy differs from the one in play, `from`, then its SECTOR card) and
+/// starts it after them like any level, flagged `dev` so the checkpoint stays
+/// put. The caller has already cleared the board and any card. False (nothing
+/// done) if `to` isn't in `campaign`.
+#[cfg(any(
+    test,
+    all(feature = "dev", debug_assertions, not(target_arch = "wasm32"))
+))]
+pub(crate) fn jump_to(
+    commands: &mut Commands,
+    next_play: &mut NextState<PlayState>,
+    campaign: &CampaignLevels,
+    from: &CurrentPlace,
+    to: LevelPos,
+) -> bool {
+    if campaign
+        .0
+        .get(to.galaxy)
+        .is_none_or(|g| to.level >= g.levels.len())
+    {
+        return false;
+    }
+    let index = campaign.0[..to.galaxy]
+        .iter()
+        .map(|g| g.levels.len())
+        .sum::<usize>()
+        + to.level;
+    let Some(slot) = campaign_slot(Some(campaign), index) else {
+        return false;
+    };
+    show_cards(
+        commands,
+        next_play,
+        index,
+        slot,
+        Cards {
+            spawned: false,
+            galaxy_card: to.galaxy != from.pos.galaxy,
+            dev: true,
+        },
+    );
+    true
 }
 
 /// Once a card's time is up: swaps a GALAXY card for its SECTOR card, or
@@ -293,7 +386,10 @@ fn advance_after_card(
         &mut ball_speed,
         &tuning,
     );
-    commands.trigger(LevelStarted { index: current.0 });
+    commands.trigger(LevelStarted {
+        index: current.0,
+        dev: transition.dev,
+    });
 }
 
 /// Backstop: if play resumed while a card is still pending (e.g. a pause

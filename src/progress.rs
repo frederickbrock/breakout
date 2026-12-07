@@ -7,7 +7,8 @@
 //! that galaxy ([`start_index`]); an unknown name plays from the first
 //! galaxy. [`save_on_galaxy_entry`] raises and saves it when a run enters a
 //! later galaxy's first level; winning leaves it at the last galaxy. The
-//! Settings screen's "Reset progress" calls [`reset_progress`].
+//! Settings screen's "Reset progress" calls [`reset_progress`]. Dev console
+//! moves (jump, skip level, rebuild) never change it.
 //!
 //! Storage sits behind [`SaveBackend`] in the [`ProgressStore`] resource,
 //! holding `progress.ron`'s text (`(galaxy: Some("Andromeda"))`).
@@ -142,13 +143,17 @@ pub(crate) fn start_index(checkpoint: &Checkpoint, campaign: Option<&CampaignLev
 
 /// When a level that opens a galaxy starts, and that galaxy is further than
 /// the checkpoint, makes it the checkpoint and saves it. Only campaign play
-/// moves it (not the built-in fallback board).
+/// moves it (not the built-in fallback board). A dev console move
+/// (`LevelStarted.dev`: jump, skip, rebuild) never moves it.
 fn save_on_galaxy_entry(
     on: On<LevelStarted>,
     campaign: Option<Res<CampaignLevels>>,
     mut checkpoint: ResMut<Checkpoint>,
     store: Res<ProgressStore>,
 ) {
+    if on.dev {
+        return;
+    }
     let Some(campaign) = campaign.as_deref().filter(|c| !c.is_empty()) else {
         return;
     };

@@ -23,7 +23,8 @@
 //!   **Reset** puts every value back to its compiled default.
 //!
 //! - **Actions:** skip level, win/lose the run, spawn a chosen power-up, set
-//!   lives or make them infinite, rebuild the board with the current values.
+//!   lives, jump to any galaxy/planet (two dropdowns + Jump) or make lives
+//!   infinite, rebuild the board with the current values.
 //!   The buttons trigger [`actions::DevAction`]; its observers live in
 //!   `actions.rs`, outside egui, and are compiled into tests too.
 //!
@@ -58,6 +59,7 @@ mod imp {
     use super::*;
     use crate::ball::BallSpeed;
     use crate::controls::PointerCaptured;
+    use crate::levels::{CampaignLevels, LevelPos};
     use crate::powerups::PowerUpKind;
     use crate::run::{InfiniteLives, Lives};
     use crate::tuning::TUNING_PATH;
@@ -67,13 +69,14 @@ mod imp {
     use bevy_egui::{egui, EguiContexts, EguiGlobalSettings, EguiPlugin, EguiPrimaryContextPass};
 
     /// Whether the panel is showing, the last Save/Reset message, and the
-    /// Actions section's power-up pick and lives value.
+    /// Actions section's power-up pick, lives value and jump target.
     #[derive(Resource)]
     struct Console {
         open: bool,
         status: String,
         spawn_kind: PowerUpKind,
         lives: i32,
+        jump: LevelPos,
     }
 
     impl Default for Console {
@@ -83,6 +86,7 @@ mod imp {
                 status: String::new(),
                 spawn_kind: PowerUpKind::ALL[0],
                 lives: 3,
+                jump: LevelPos::default(),
             }
         }
     }
@@ -141,6 +145,16 @@ mod imp {
         fn heading(&mut self, text: &str) {
             self.0.label(egui::RichText::new(text).strong());
         }
+        fn choice(&mut self, label: &str, value: &mut usize, options: &[String]) {
+            let selected = options.get(*value).cloned().unwrap_or_default();
+            egui::ComboBox::from_label(label)
+                .selected_text(selected)
+                .show_ui(self.0, |ui| {
+                    for (i, option) in options.iter().enumerate() {
+                        ui.selectable_value(value, i, option);
+                    }
+                });
+        }
     }
 
     /// The Actions buttons; each click queues a [`DevAction`].
@@ -149,6 +163,7 @@ mod imp {
         console: &mut Console,
         lives: &Lives,
         infinite: &InfiniteLives,
+        campaign: Option<&CampaignLevels>,
         actions: &mut Vec<DevAction>,
     ) {
         ui.horizontal(|ui| {
@@ -180,6 +195,17 @@ mod imp {
                 actions.push(DevAction::SetLives(console.lives));
             }
         });
+        if let Some(campaign) = campaign.filter(|c| !c.is_empty()) {
+            ui.horizontal(|ui| {
+                sections::jump_picker(&mut EguiControls(ui), campaign, &mut console.jump);
+                if ui.button("Jump").clicked() {
+                    actions.push(DevAction::JumpTo {
+                        galaxy: console.jump.galaxy,
+                        level: console.jump.level,
+                    });
+                }
+            });
+        }
         let mut on = infinite.0;
         if ui.checkbox(&mut on, "Infinite lives").changed() {
             actions.push(DevAction::InfiniteLives(on));
@@ -195,7 +221,7 @@ mod imp {
         mut console: ResMut<Console>,
         mut tuning: ResMut<Tuning>,
         mut ball_speed: ResMut<BallSpeed>,
-        (lives, infinite): (Res<Lives>, Res<InfiniteLives>),
+        (lives, infinite, campaign): (Res<Lives>, Res<InfiniteLives>, Option<Res<CampaignLevels>>),
     ) -> Result {
         if !console.open {
             return Ok(());
@@ -271,7 +297,14 @@ mod imp {
                 egui::CollapsingHeader::new("Actions")
                     .default_open(true)
                     .show(ui, |ui| {
-                        actions_section(ui, &mut console, &lives, &infinite, &mut actions)
+                        actions_section(
+                            ui,
+                            &mut console,
+                            &lives,
+                            &infinite,
+                            campaign.as_deref(),
+                            &mut actions,
+                        )
                     });
                 ui.separator();
                 ui.horizontal(|ui| {

@@ -1,15 +1,19 @@
 use std::ops::RangeInclusive;
 
 use super::sections::{self, Controls, NEXT_BOARD};
+use crate::levels::LevelPos;
+use crate::test_support::shipped_campaign;
 use crate::tuning::{parse_tuning, tuning_file_text, Tuning};
 
 /// Moves every control to a value different from the one it shows (the end
-/// of its range, or the start if it's already there; bools flip), and
-/// records the labels and headings it saw.
+/// of its range, or the start if it's already there; bools flip; a choice
+/// picks the last option, or the first if it's already there), and records
+/// the labels, headings and choices it saw.
 #[derive(Default)]
 struct Nudge {
     labels: Vec<String>,
     headings: Vec<String>,
+    choices: Vec<(String, Vec<String>)>,
 }
 
 impl Controls for Nudge {
@@ -43,6 +47,29 @@ impl Controls for Nudge {
     }
     fn heading(&mut self, text: &str) {
         self.headings.push(text.into());
+    }
+    fn choice(&mut self, label: &str, value: &mut usize, options: &[String]) {
+        assert!(
+            *value < options.len(),
+            "{label}: {value} outside {} options",
+            options.len()
+        );
+        let last = options.len() - 1;
+        *value = if *value == last { 0 } else { last };
+        self.choices.push((label.into(), options.to_vec()));
+    }
+}
+
+/// Shows every control and changes nothing.
+struct Look;
+
+impl Controls for Look {
+    fn f32(&mut self, _: &str, _: &mut f32, _: RangeInclusive<f32>) {}
+    fn u32(&mut self, _: &str, _: &mut u32, _: RangeInclusive<u32>) {}
+    fn toggle(&mut self, _: &str, _: &mut bool) {}
+    fn heading(&mut self, _: &str) {}
+    fn choice(&mut self, label: &str, value: &mut usize, options: &[String]) {
+        assert!(*value < options.len(), "{label}: {value} out of range");
     }
 }
 
@@ -142,4 +169,58 @@ fn save_round_trips_every_edited_field() {
     let (t, _) = nudged();
     assert_ne!(t, Tuning::default());
     assert_eq!(parse_tuning(&tuning_file_text(&t)), Ok(t));
+}
+
+#[test]
+fn the_jump_picker_lists_every_galaxy_and_its_planets() {
+    let campaign = shipped_campaign();
+    let galaxies: Vec<String> = campaign.0.iter().map(|g| g.name.clone()).collect();
+    assert_eq!(
+        galaxies,
+        [
+            "Milky Way",
+            "Andromeda",
+            "Triangulum",
+            "Large Magellanic Cloud",
+            "Sombrero"
+        ]
+    );
+    let sombrero: Vec<String> = campaign.0[4]
+        .levels
+        .iter()
+        .map(|l| l.name.clone())
+        .collect();
+    assert_eq!(sombrero.len(), 5);
+
+    let mut nudge = Nudge::default();
+    let mut pick = LevelPos::default();
+    sections::jump_picker(&mut nudge, &campaign, &mut pick);
+    assert_eq!(
+        nudge.choices,
+        [
+            ("galaxy".to_string(), galaxies),
+            ("planet".to_string(), sombrero)
+        ]
+    );
+    assert_eq!(
+        pick,
+        LevelPos {
+            galaxy: 4,
+            level: 4
+        }
+    );
+
+    // An out-of-range pick is clamped into the campaign.
+    let mut pick = LevelPos {
+        galaxy: 9,
+        level: 9,
+    };
+    sections::jump_picker(&mut Look, &campaign, &mut pick);
+    assert_eq!(
+        pick,
+        LevelPos {
+            galaxy: 4,
+            level: 4
+        }
+    );
 }

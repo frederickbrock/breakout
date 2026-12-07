@@ -13,7 +13,8 @@
 //! flight. The rest ([`ball`], [`paddle`], [`translation`], [`set_paddle_x`],
 //! [`aim_mouse_at`], [`move_ball_below_screen`], [`count`], the state
 //! getters) are small queries and pokes shared across modules' tests;
-//! [`shipped_png`] decodes a PNG under `assets/` for asset-contract tests.
+//! [`shipped_png`] decodes a PNG under `assets/` for asset-contract tests,
+//! and [`shipped_campaign`] reads the shipped campaign's galaxies and levels.
 
 use super::*;
 use crate::ball::{Ball, BallApproach};
@@ -261,5 +262,31 @@ pub(crate) fn shipped_png(path: &str) -> (u32, u32, Vec<u8>) {
         image.width(),
         image.height(),
         image.data.unwrap_or_default(),
+    )
+}
+
+/// The shipped campaign's galaxies, their levels read from `assets/levels/`
+/// in manifest order.
+pub(crate) fn shipped_campaign() -> crate::levels::CampaignLevels {
+    let manifest = crate::levels::parse_campaign(include_str!("../assets/levels/campaign.txt"));
+    assert_eq!(manifest.issues, []);
+    crate::levels::CampaignLevels(
+        manifest
+            .galaxies
+            .iter()
+            .map(|g| crate::levels::GalaxyDef {
+                name: g.name.clone(),
+                levels: g
+                    .levels
+                    .iter()
+                    .map(|file| {
+                        let path = format!("assets/levels/{file}");
+                        let text = std::fs::read_to_string(&path)
+                            .unwrap_or_else(|e| panic!("{path}: {e}"));
+                        crate::levels::parse_level(&text).unwrap_or_else(|e| panic!("{path}: {e}"))
+                    })
+                    .collect(),
+            })
+            .collect(),
     )
 }
