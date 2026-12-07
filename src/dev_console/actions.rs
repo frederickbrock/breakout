@@ -163,13 +163,16 @@ fn rebuild_board(
     });
 }
 
+/// What a jump clears: the bricks and any GALAXY / SECTOR card.
+type BoardOrCard = Or<(With<Brick>, With<SectorCard>)>;
+
 fn jump_to(
     on: On<DevAction>,
     mut commands: Commands,
     state: Option<Res<State<PlayState>>>,
     (campaign, place): (Option<Res<CampaignLevels>>, Res<CurrentPlace>),
     mut next_play: ResMut<NextState<PlayState>>,
-    board: Query<Entity, Or<(With<Brick>, With<SectorCard>)>>,
+    board: Query<Entity, BoardOrCard>,
 ) {
     let DevAction::JumpTo { galaxy, level } = *on else {
         return;
