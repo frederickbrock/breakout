@@ -212,7 +212,7 @@ pub(crate) fn ball_movement(
     // brick is left at all, damaged multi-hit bricks included. The campaign
     // decides whether that starts the next level or wins the run.
     if broke_brick && brick_query.is_empty() {
-        commands.trigger(LevelCleared);
+        commands.trigger(LevelCleared { dev: false });
         return;
     }
 

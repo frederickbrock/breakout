@@ -332,7 +332,10 @@ fn flagged_and_reactor_bricks_are_equipped_once() {
     };
     let before = kinds(&mut app);
     // A second equip pass skips bricks that already carry a power-up.
-    app.world_mut().trigger(LevelStarted { index: 0 });
+    app.world_mut().trigger(LevelStarted {
+        index: 0,
+        dev: false,
+    });
     app.world_mut().flush();
     app.update();
     assert!(before == kinds(&mut app));
@@ -365,8 +368,10 @@ fn collapse_drops_at_most_once_per_level_and_again_after_level_started() {
     assert!(kinds.contains(&PowerUpKind::SuperSizer));
 
     // A new level makes it available again (and clears the falling drops).
-    app.world_mut()
-        .trigger(crate::campaign::LevelStarted { index: 0 });
+    app.world_mut().trigger(crate::campaign::LevelStarted {
+        index: 0,
+        dev: false,
+    });
     app.world_mut().flush();
     app.update();
     assert_eq!(count::<With<PowerUp>>(&mut app), 0);

@@ -70,7 +70,7 @@ fn skip_level(
     for brick in &bricks {
         commands.entity(brick).despawn();
     }
-    commands.trigger(LevelCleared);
+    commands.trigger(LevelCleared { dev: true });
 }
 
 fn end_run_now(
@@ -142,7 +142,10 @@ fn rebuild_board(
         commands.entity(brick).despawn();
     }
     spawn_board(&mut commands, &slot.def, slot.pos, &mut ball_speed, &tuning);
-    commands.trigger(LevelStarted { index: current.0 });
+    commands.trigger(LevelStarted {
+        index: current.0,
+        dev: true,
+    });
 }
 
 #[cfg(test)]

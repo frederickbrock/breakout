@@ -151,7 +151,10 @@ pub(crate) fn start_run(
     spawn_run_entities(&mut commands, &ball_look, &tuning);
     spawn_board(&mut commands, &def, pos, &mut ball_speed, &tuning);
     commands.trigger(RestartGame);
-    commands.trigger(LevelStarted { index: start });
+    commands.trigger(LevelStarted {
+        index: start,
+        dev: false,
+    });
     show_intro_cards(&mut commands, &mut next_play, campaign.as_deref(), start);
 }
 
