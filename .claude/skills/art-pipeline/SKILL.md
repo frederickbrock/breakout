@@ -57,7 +57,9 @@ the asset-producer ignores it (it only reads `[pick]`).
 
 ```yaml
 art:
-  model: google/gemini-2.5-flash-image   # default for concept rounds
+  backend: openrouter                    # openrouter | comfy: concept rounds (this repo: comfy)
+  backend_by_workflow: {}                # per kind of round: sprite, transparent, ref, tile (this repo: tile: openrouter)
+  model: google/gemini-2.5-flash-image   # openrouter model for concept rounds
   alt_models: []                         # the director may ask for a round on one of these
   variations: 4                          # images per round
   max_rounds: 5                          # rounds per issue before escalating

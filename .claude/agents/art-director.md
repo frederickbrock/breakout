@@ -106,11 +106,13 @@ img2img on local ComfyUI from an existing image, whatever `art.backend` is.
 - Style guide changes only with the user; mention which open briefs they
   affect.
 - **Backend.** Concept rounds run on `art.backend` in `.claude/workflow.yaml`:
-  `openrouter` (paid, default) or `comfy` (local ComfyUI, $0, needs the
-  `comfyui` user service; workflow files in `art/comfy/`). When a brief would
-  burn OpenRouter budget on many rounds, or the user asks for cheaper or more
-  shape-controlled rounds, offer to switch (`AskUserQuestion`), then edit
-  `art.backend` and commit it with the next beads sync. Rounds keep counting
+  `openrouter` (paid; the default when `art.backend` is unset) or `comfy` (local
+  ComfyUI, $0, needs the `comfyui` user service; workflow files in
+  `art/comfy/`), overridden per kind of round by `art.backend_by_workflow`.
+  This repo runs `comfy` for sprite, transparent and ref rounds and keeps
+  `tile` on `openrouter` (sim-7bu.5). If a brief needs Gemini for some other
+  round, or comfy can't reach the look, offer to switch (`AskUserQuestion`),
+  then edit the config and commit it with the next beads sync. Rounds keep counting
   toward `max_rounds` either way.
 
 ## Rules

@@ -32,7 +32,7 @@ pr:
   reviewers: [frederickbrock]
   draft_first: true
 art:                           # art team (art-pipeline skill); defaults listed there
-  backend: openrouter          # openrouter | comfy (concept rounds)
+  backend: comfy                # openrouter | comfy (concept rounds; comfy since sim-7bu.5, 2026-12-06)
   model: google/gemini-2.5-flash-image   # openrouter model for concept rounds
   alt_models: []
   variations: 4
@@ -43,14 +43,15 @@ art:                           # art team (art-pipeline skill); defaults listed 
   assets_dir: assets
   style_guide: art/style.md
   manifest: art/manifest.toml
-  # Default backend per kind of round (user, 2026-10-05, from the sim-4ws.5
-  # comparison in art/concepts/_comparison/). The concept-artist picks the
-  # kind from the brief; `backend` above is the fallback for anything else.
+  # Backend per kind of round, where it differs from `backend` above. The
+  # concept-artist picks the kind (sprite, transparent, ref, tile) from the brief.
+  # User, 2026-12-06, from the sim-7bu.5 comparison
+  # (art/concepts/_comparison/round-2/): sprite, transparent and ref run on comfy
+  # (the default); tile stays on Gemini, because the SDXL background prompt still
+  # loses the subject (CLIP chunk 2) and Gemini's clouds were clearly better.
+  # OpenRouter stays configured for tile and for rounds that ask for it.
   backend_by_workflow:
-    sprite: openrouter         # plain sprites
-    transparent: openrouter    # sprites that need a cut-out (Gemini + artgen process --bg key)
     tile: openrouter           # tiling backgrounds / parallax layers
-    ref: comfy                 # "keep this look" variants from a picked or shipped image
   comfy:
     url: http://127.0.0.1:8188
     # Pinned reference for ref_style sprite rounds (user pick, sim-7bu.4): wins over
