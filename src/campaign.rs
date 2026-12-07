@@ -24,6 +24,10 @@
 //! ball's re-anchor) observe; score and lives carry over. The ball speed
 //! ramp starts over in each galaxy (`ball::speed_factor`).
 //!
+//! The dev console can jump to any level ([`jump_to`]): it shows that
+//! level's cards the same way (a GALAXY card when the galaxy changes) and its
+//! start is flagged `dev`.
+//!
 //! The card's timer only ticks in `LevelClear`, so pausing during a card
 //! freezes it, and resuming returns to the card (`game_state::PausedFrom`).
 //! A card is not state-scoped to `LevelClear` (pausing would delete it): it
@@ -293,6 +297,51 @@ fn on_level_cleared(
             );
         }
     }
+}
+
+/// Dev console jump: puts up the cards for level `to` (a GALAXY card when its
+/// galaxy differs from the one in play, `from`, then its SECTOR card) and
+/// starts it after them like any level, flagged `dev` so the checkpoint stays
+/// put. The caller has already cleared the board and any card. False (nothing
+/// done) if `to` isn't in `campaign`.
+#[cfg(any(
+    test,
+    all(feature = "dev", debug_assertions, not(target_arch = "wasm32"))
+))]
+pub(crate) fn jump_to(
+    commands: &mut Commands,
+    next_play: &mut NextState<PlayState>,
+    campaign: &CampaignLevels,
+    from: &CurrentPlace,
+    to: LevelPos,
+) -> bool {
+    if campaign
+        .0
+        .get(to.galaxy)
+        .is_none_or(|g| to.level >= g.levels.len())
+    {
+        return false;
+    }
+    let index = campaign.0[..to.galaxy]
+        .iter()
+        .map(|g| g.levels.len())
+        .sum::<usize>()
+        + to.level;
+    let Some(slot) = campaign_slot(Some(campaign), index) else {
+        return false;
+    };
+    show_cards(
+        commands,
+        next_play,
+        index,
+        slot,
+        Cards {
+            spawned: false,
+            galaxy_card: to.galaxy != from.pos.galaxy,
+            dev: true,
+        },
+    );
+    true
 }
 
 /// Once a card's time is up: swaps a GALAXY card for its SECTOR card, or
