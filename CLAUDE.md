@@ -63,7 +63,7 @@ One line per file; each module's details live in its own `//!` doc comment.
 - `src/tween.rs` — `TweenPlugin`: `Tween<P>` eases a UI/transform/colour property on `Time<Real>` (bevy_math `EaseFunction`), `TweenDone`, and the `ReducedMotion` setting.
 - `src/tuning.rs` — `Tuning`: tunable numbers as a resource, loaded (and hot-reloaded) from `assets/game.tuning.ron` by `TuningPlugin` (main-only).
 - `src/dev_console/mod.rs` — `DevConsolePlugin`: the native debug-only egui panel (`) that edits `Tuning` live and saves it (feature `dev`; compiled out of release and wasm).
-- `src/dev_console/actions.rs` — `DevAction` (skip level, win/lose, spawn power-up, lives / infinite lives, rebuild board) and its observers; dev builds and tests only.
+- `src/dev_console/actions.rs` — `DevAction` (skip level, jump to a galaxy/level, win/lose, spawn power-up, lives / infinite lives, rebuild board; none moves the checkpoint) and its observers; dev builds and tests only.
 - `src/dev_console/sections.rs` — the panel's Bricks and Power-ups sections, written against a `Controls` trait so tests drive every control.
 - `src/sprites.rs` — image assets: `GameSprites`, the background and sprite skinning (brick damage plates included).
 - `src/parallax.rs` — `ParallaxPlugin`: the deep-space layers and planet drifting down behind the playfield well (`LAYERS` table).
