@@ -15,12 +15,21 @@
 //!   board with the current `Tuning` and triggers `LevelStarted` for it (the
 //!   ball goes back on the paddle, power-up bricks are equipped again,
 //!   effects end). The score is kept.
+//! - **JumpTo { galaxy, level }** (0-based; in `Playing` or `LevelClear`):
+//!   silently clears the board and any card, then shows that level's cards
+//!   (GALAXY too if the galaxy changes) and starts it at its ramp speed.
+//!   Score and lives are kept.
+//!
+//! Skip, jump and rebuild flag their level start `dev`, so none of them
+//! moves the saved checkpoint.
 
 use crate::ball::BallSpeed;
 use crate::bricks::grid::Brick;
-use crate::campaign::{spawn_board, CurrentLevel, LevelCleared, LevelStarted};
+use crate::campaign::{
+    self, spawn_board, CurrentLevel, CurrentPlace, LevelCleared, LevelStarted, SectorCard,
+};
 use crate::game_state::{AppState, GameOutcome, PlayState};
-use crate::levels::{campaign_slot, CampaignLevels};
+use crate::levels::{campaign_slot, CampaignLevels, LevelPos};
 use crate::paddle::Paddle;
 use crate::powerups::{falling_power_up, PowerUpKind, PowerUpSpawner};
 use crate::run::{end_run, InfiniteLives, Lives};
@@ -40,6 +49,11 @@ pub(crate) enum DevAction {
     SetLives(i32),
     InfiniteLives(bool),
     RebuildBoard,
+    /// Jump to level `level` (0-based) of galaxy `galaxy` (0-based).
+    JumpTo {
+        galaxy: usize,
+        level: usize,
+    },
 }
 
 pub(crate) struct DevActionsPlugin;
@@ -50,7 +64,8 @@ impl Plugin for DevActionsPlugin {
             .add_observer(end_run_now)
             .add_observer(spawn_power_up)
             .add_observer(set_lives)
-            .add_observer(rebuild_board);
+            .add_observer(rebuild_board)
+            .add_observer(jump_to);
     }
 }
 
@@ -146,6 +161,43 @@ fn rebuild_board(
         index: current.0,
         dev: true,
     });
+}
+
+fn jump_to(
+    on: On<DevAction>,
+    mut commands: Commands,
+    state: Option<Res<State<PlayState>>>,
+    (campaign, place): (Option<Res<CampaignLevels>>, Res<CurrentPlace>),
+    mut next_play: ResMut<NextState<PlayState>>,
+    board: Query<Entity, Or<(With<Brick>, With<SectorCard>)>>,
+) {
+    let DevAction::JumpTo { galaxy, level } = *on else {
+        return;
+    };
+    if !state.is_some_and(|s| matches!(s.get(), PlayState::Playing | PlayState::LevelClear)) {
+        return;
+    }
+    let Some(campaign) = campaign.as_deref().filter(|c| !c.is_empty()) else {
+        return;
+    };
+    if campaign
+        .0
+        .get(galaxy)
+        .is_none_or(|g| level >= g.levels.len())
+    {
+        warn!("dev jump: no level {level} in galaxy {galaxy}");
+        return;
+    }
+    for entity in &board {
+        commands.entity(entity).despawn();
+    }
+    campaign::jump_to(
+        &mut commands,
+        &mut next_play,
+        campaign,
+        &place,
+        LevelPos { galaxy, level },
+    );
 }
 
 #[cfg(test)]
