@@ -1,5 +1,34 @@
 # Agent scripts
 
+## Setting up a machine: `setup.sh`
+
+Run once on a new machine, and again whenever you like. It's safe to re-run.
+
+```bash
+scripts/setup.sh            # check the tools, then set up what's safe
+scripts/setup.sh --check    # only the tool table; changes nothing
+scripts/setup.sh --dry-run  # the tool table plus what it would do; changes nothing
+```
+
+1. **Tools.** It prints a ✓/✗ line for git, gh, br, bv, tmux, claude, rustup, cargo, trunk, uv and
+   python3, plus the optional xdotool, ImageMagick `import` and shellcheck. Each ✗ comes with
+   an install hint. It exits 1 if a required tool is missing.
+2. **wasm target.** It adds `wasm32-unknown-unknown` with rustup if that target is missing.
+3. **`agent-team` on PATH.** It symlinks `tools/agent-team/agent-team` into `~/.local/bin`. A
+   different symlink there is replaced, and setup prints what it pointed to. A regular file
+   is left alone. Setup warns if `~/.local/bin` isn't on `PATH`.
+4. **Shadowing copies.** Claude Code ranks a personal `~/.claude/skills/<name>` above the
+   repo's skill of the same name, so a stale copy silently overrides merged changes. For each
+   agent and skill in `.claude/agents` and `.claude/skills`, setup moves a same-named
+   `~/.claude` copy, with its `.bak*` siblings, to `~/.claude/backup-<YYYYMMDD-HHMMSS>/`. It
+   prints what it moved. Personal agents and skills the repo doesn't ship stay where they are.
+5. **OpenRouter key.** If neither `OPENROUTER_API_KEY` nor `~/.config/openrouter.env` exists,
+   setup explains how to create the file. Only the art team needs it. Setup never writes the
+   key.
+
+It never installs system packages or ComfyUI. Tests: `python3 -m unittest discover -s scripts -p 'test_setup.py'`
+run it against a fake HOME and stub tools.
+
 ## Running the native game: `native-run.sh`
 
 Every agent runs the desktop build **only** through this script, never with a bare `cargo run`. The whole agent team shares one X display (WSLg `DISPLAY=:0`). Before this script, concurrent runs from different roles drove and killed each other's windows, and left orphaned `sim` processes (sim-x2s).

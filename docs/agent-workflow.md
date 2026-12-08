@@ -5,9 +5,11 @@ and where **you** step in. Everything runs on one shared beads (`br`) queue;
 each agent only picks up issues carrying its `stage:*` label, does its step,
 and moves the label on.
 
+- New machine: run `scripts/setup.sh`. It checks the tools, links `agent-team` into
+  `~/.local/bin`, and moves personal `~/.claude` copies that shadow the repo's agents and
+  skills into a backup. Use `--check` or `--dry-run` to change nothing; see `scripts/README.md`.
 - The launcher ships in the repo: `tools/agent-team/agent-team`. Run it by that path from any
-  checkout, or put `tools/agent-team` on your `PATH` (e.g.
-  `ln -s "$PWD/tools/agent-team/agent-team" ~/.local/bin/agent-team`) to type `agent-team`
+  checkout, or type `agent-team` once setup has put it on your `PATH`.
 - Start the code team: `agent-team up` (or `agent-team up pm coder` to start small)
 - Start the art team: `agent-team up art` (needs `OPENROUTER_API_KEY`: exported, or a line
   `OPENROUTER_API_KEY=...` in `~/.config/openrouter.env`, or the file `$OPENROUTER_ENV_FILE` names)
@@ -361,8 +363,9 @@ exists in `~/.claude/` too:
   Editing `~/.claude/agents/` has no effect here, so change agents only
   through a PR.
 - **Skills: the `~/.claude` copy wins** (personal skills rank above project
-  skills). Until the setup task removes the personal copies, a merged change
-  to `.claude/skills/` doesn't take effect on the owner's machine.
+  skills). While a personal copy exists, a merged change to `.claude/skills/`
+  doesn't take effect on that machine. `scripts/setup.sh` moves those copies
+  into `~/.claude/backup-<timestamp>/`.
 
 **Agent permissions.** `.claude/settings.json` is committed, so every
 worktree gets the same allowlist (cargo, trunk, br, git, `gh pr` without
