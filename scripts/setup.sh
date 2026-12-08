@@ -112,7 +112,8 @@ elif [[ -e "$link" && ! -L "$link" ]]; then
   echo "  ✗ $link exists and is not a symlink; left alone (remove it and re-run)"
 else
   if [[ -L "$link" ]]; then
-    echo "  replacing $link (was -> $(readlink "$link"))"
+    if [[ "$mode" == dry-run ]]; then verb="would replace"; else verb="replacing"; fi
+    echo "  $verb $link (was -> $(readlink "$link"))"
   fi
   [[ -d "$bin_dir" ]] || act mkdir -p "$bin_dir"
   act ln -sfn "$target" "$link"

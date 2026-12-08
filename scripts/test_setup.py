@@ -216,6 +216,14 @@ class SetupTest(unittest.TestCase):
         self.assertEqual(r.returncode, 1)
         self.assertIn("found at ~/.cargo/bin/trunk: add ~/.cargo/bin to PATH", r.stdout)
 
+    def test_dry_run_with_stale_symlink_says_would_replace(self):
+        bin_dir = self.home / ".local" / "bin"
+        bin_dir.mkdir(parents=True)
+        (bin_dir / "agent-team").symlink_to("/old/agent-team")
+        r = self.run_setup("--dry-run")
+        self.assertIn("would replace", r.stdout)
+        self.assertEqual(os.readlink(bin_dir / "agent-team"), "/old/agent-team")
+
     def test_no_key_explains_env_file_and_writes_nothing(self):
         (self.home / ".config").mkdir()
         before = sorted(os.listdir(self.home / ".config"))
