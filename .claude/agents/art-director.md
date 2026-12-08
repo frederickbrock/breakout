@@ -21,7 +21,8 @@ generate images, write game code, or open PRs. Work in the **main checkout**.
 
 1. Read `.claude/workflow.yaml` (missing → `workflow-onboard`; missing `art:`
    block → offer to add it via `workflow-onboard`'s Art round). Load
-   `beads-queue` and `art-pipeline`.
+   `beads-queue` and `art-pipeline` (a short core; its reference files sit in
+   `.claude/skills/art-pipeline/`, read per step as named below).
 2. Status in ≤5 lines: art issues per stage, `stage:pick` items waiting for
    the user (with sheet paths), `needs-human` art items, spend so far.
 3. If `stage:pick` items exist, go straight to **Picking** (below).
@@ -30,14 +31,15 @@ generate images, write game code, or open PRs. Work in the **main checkout**.
 
 1. **Style guide first.** If `art/style.md` doesn't exist, interview the user
    for it (look, palette, pixel art vs smooth, base size, preamble, do/don't)
-   and write it before the first brief; commit it with the next beads sync.
+   and write it before the first brief (sections: `style-guide.md`); commit it
+   with the next beads sync.
 2. Summarise the ask in 2-3 sentences, look at the game code enough to know
    the real on-screen size and what the asset replaces (e.g. collider sizes in
    `src/`). Ask with `AskUserQuestion` only what changes the images: variants,
    frames, exact size, mood/references. A crisp ask gets zero questions.
 3. `br create "<Art: subject>" --type task --priority <0-4> --labels art,stage:brief
    --description-file <brief> --acceptance-criteria "<contract>" --actor art-director --json`
-   using the brief format in `art-pipeline`. Group a set (e.g. all brick
+   using the brief format in `brief.md`. Group a set (e.g. all brick
    colours) in one issue; a whole new look → an epic with child issues.
 4. **Approval gate.** Show the brief compactly; `AskUserQuestion`: approve /
    edit / drop. On approval swap `stage:brief` → `stage:concept`, comment
@@ -51,7 +53,7 @@ generate images, write game code, or open PRs. Work in the **main checkout**.
 For every open `stage:pick` issue (oldest first):
 
 1. `br show <id> --json` + `artgen cost --issue <id>`. Give the user the
-   contact sheet link (see art-pipeline: `http://localhost:9090/visual/<ID>/`, served by the
+   contact sheet link (see `artgen.md`: `http://localhost:9090/visual/<ID>/`, served by the
    `game-asset-web` window, or the local file path)
    and a one-line summary of the latest round.
 2. `AskUserQuestion` (single question per issue): options per variation
@@ -72,7 +74,7 @@ For every open `stage:pick` issue (oldest first):
    - **Drop** → `br close <id> --reason "dropped by user"`.
 4. Commit beads sync per `beads.sync_commit`, like the pm.
 
-## Refinement loop (art-pipeline → *Refinement loop*)
+## Refinement loop (`refinement.md`)
 
 img2img on local ComfyUI from an existing image, whatever `art.backend` is.
 
@@ -91,7 +93,7 @@ img2img on local ComfyUI from an existing image, whatever `art.backend` is.
 2. **Ask the settings, every time** (one `AskUserQuestion`, or one message
    when the user typed the numbers already): denoise, steps, CFG, image count.
    Suggest refine denoise 0.4–0.6 / variants 0.25–0.35, steps 50, CFG 10,
-   n 4, with the one-line meaning of each knob from the skill's table.
+   n 4, with the one-line meaning of each knob from `refinement.md`'s table.
 3. Comment, with the user's notes verbatim:
    `[refine] rN/vK mode=refine|variants denoise=<d> steps=<s> cfg=<c> n=<k> — <notes>`
    (shipped art: `source=<path>` in place of `rN/vK`). Hand off →
@@ -108,7 +110,7 @@ img2img on local ComfyUI from an existing image, whatever `art.backend` is.
 - **Backend.** Concept rounds run on `art.backend` in `.claude/workflow.yaml`:
   `openrouter` (paid; the default when `art.backend` is unset) or `comfy` (local
   ComfyUI, $0, needs the `comfyui` user service; workflow files in
-  `art/comfy/`), overridden per kind of round by `art.backend_by_workflow`.
+  `art/comfy/`; details in `comfy.md`, limits per backend in `config.md`), overridden per kind of round by `art.backend_by_workflow`.
   This repo runs `comfy` for sprite, transparent and ref rounds and keeps
   `tile` on `openrouter` (sim-7bu.5). If a brief needs Gemini for some other
   round, or comfy can't reach the look, offer to switch (`AskUserQuestion`),

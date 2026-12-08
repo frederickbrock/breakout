@@ -98,7 +98,7 @@ glow, high readability at small size, strong silhouette. Absolutely no text,
 lettering, numbers, logos, watermarks, borders or UI.
 ```
 
-For **sprites** append the isolation rule (see `art-pipeline` production constraints):
+For **sprites** append the isolation rule (see the `art-pipeline` skill, `prompt-building.md`, production constraints):
 
 ```
 Single isolated object, centred, whole object inside frame, orthographic front view,
@@ -246,7 +246,7 @@ rules elsewhere in this guide apply to sprites and backgrounds; UI art follows t
 
 Panels, buttons and plates are 9-slice images: four insets cut the frame into fixed
 corners, sides that stretch along one axis and a centre that stretches both ways
-(contract and checks: the art-pipeline skill, *9-slice frames*).
+(contract and checks: the art-pipeline skill, `nine-slice.md`).
 
 - **Authored at 2×.** Insets are even numbers of 2× pixels; the game shows them at half size.
 - **Line art and ornaments only inside the insets.** Nothing decorative crosses into the
