@@ -3,6 +3,7 @@
 import os
 from pathlib import Path
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -21,7 +22,7 @@ import sys
 import native_run
 
 lock = Path(os.environ["TEST_LOCK"])
-if os.getenv("WAYLAND_DISPLAY"):
+if os.getenv("WAYLAND_DISPLAY") or os.getenv("WAYLAND_SOCKET"):
     native_run.sys.platform = "linux"
     native_run.WAYLAND_LOCK_DIR = lock.parent
 else:
@@ -33,11 +34,15 @@ FAKE_CARGO = r"""
 import os
 from pathlib import Path
 import signal
+import socket
 import subprocess
 import sys
 
 assert sys.argv[1:] == ["run", "--release", "--", "--test-arg"]
 assert os.environ["BREAKOUT_WINDOW_TITLE"] == "Breakout [test@local sim-test]"
+if peer := os.getenv("TEST_WAYLAND_PEER"):
+    with socket.socket(fileno=int(os.environ["WAYLAND_SOCKET"])) as connection:
+        assert connection.getpeername() == peer
 progress = Path(os.environ["BREAKOUT_NATIVE_SMOKE"])
 mode = os.environ["TEST_MODE"]
 if previous := os.getenv("TEST_PREVIOUS_CHILD"):
@@ -91,8 +96,9 @@ class LauncherTests(unittest.TestCase):
             "TEST_READY": str(self.directory / "ready"),
         }
         self.env.pop("WAYLAND_DISPLAY", None)
+        self.env.pop("WAYLAND_SOCKET", None)
 
-    def launch(self, mode, *options, env=None):
+    def launch(self, mode, *options, env=None, pass_fds=()):
         process = subprocess.Popen(
             [
                 sys.executable, "-B", "-c", RUNNER, "--label", "sim-test",
@@ -100,6 +106,7 @@ class LauncherTests(unittest.TestCase):
             ],
             cwd=Path(__file__).resolve().parent,
             env={**(self.env if env is None else env), "TEST_MODE": mode},
+            pass_fds=pass_fds,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
@@ -188,6 +195,43 @@ class LauncherTests(unittest.TestCase):
         self.launch("hold", env={**env, "XDG_RUNTIME_DIR": str(runtime)})
         self.wait_for_game()
         self.assert_result(self.launch("success", env=env), 75, "busy")
+
+    def test_preconnected_wayland_sockets_share_the_compositor_lock(self):
+        peer = str(self.directory / "wayland-0")
+        env = {**self.env, "XDG_RUNTIME_DIR": str(self.directory), "WAYLAND_DISPLAY": "wayland-0"}
+        env.pop("DISPLAY", None)
+        with (
+            socket.socket(socket.AF_UNIX) as listener,
+            socket.socket(socket.AF_UNIX) as first,
+            socket.socket(socket.AF_UNIX) as second,
+        ):
+            listener.bind(peer)
+            listener.listen()
+            first.connect(peer)
+            second.connect(peer)
+            active = self.launch(
+                "hold",
+                env={**env, "WAYLAND_SOCKET": str(first.fileno()), "TEST_WAYLAND_PEER": peer},
+                pass_fds=(first.fileno(),),
+            )
+            self.wait_for_game()
+            for display in ("wayland-1", ""):
+                with self.subTest(display=display):
+                    contender = self.launch(
+                        "success",
+                        env={
+                            **env,
+                            "WAYLAND_DISPLAY": display,
+                            "WAYLAND_SOCKET": str(second.fileno()),
+                            "TEST_WAYLAND_PEER": peer,
+                        },
+                        pass_fds=(second.fileno(),),
+                    )
+                    self.assert_result(contender, 75, "busy")
+            self.assert_result(self.launch("success", env=env), 75, "busy")
+            active.terminate()
+            self.assert_result(active, 128 + signal.SIGTERM, "window title")
+            self.assert_result(self.launch("success", env=env), 0, "smoke passed")
 
     def test_linux_session_keys_follow_the_backend(self):
         with (

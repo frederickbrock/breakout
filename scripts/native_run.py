@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -48,6 +49,17 @@ def mac_session():
     return session.value
 
 
+def wayland_peer(fd):
+    # Inspect the inherited connection without closing it before Cargo starts.
+    connection = socket.socket(fileno=int(fd))
+    try:
+        if connection.family != socket.AF_UNIX or connection.type != socket.SOCK_STREAM:
+            raise OSError("WAYLAND_SOCKET must be a connected Unix stream socket")
+        return connection.getpeername()
+    finally:
+        connection.detach()
+
+
 def graphical_session():
     if sys.platform == "darwin":
         # TMPDIR can be overridden per process. Share one lock per login session.
@@ -63,12 +75,18 @@ def graphical_session():
     runtime_dir = Path(runtime or "/tmp")
     # Match winit's Wayland preference and the game's WSLg X11 workaround.
     if (wayland_display or wayland_socket) and not (display and Path("/mnt/wslg").is_dir()):
-        if wayland_display:
-            session = str((runtime_dir / wayland_display).resolve())
+        if wayland_socket:
+            # The Wayland client uses this connection before consulting WAYLAND_DISPLAY.
+            peer = wayland_peer(wayland_socket)
+            if isinstance(peer, bytes) and peer.startswith(b"\0"):
+                session = repr(peer)  # Linux abstract socket, outside the filesystem.
+            elif peer:
+                session = str(Path(os.fsdecode(peer)).resolve())
+            else:
+                # Unnamed connections (such as socketpairs) have no compositor path.
+                session = os.getenv("XDG_SESSION_ID") or str(runtime_dir.resolve())
         else:
-            # A preconnected FD number is local to each process. Use the
-            # login session (or runtime directory) when no socket path is given.
-            session = os.getenv("XDG_SESSION_ID") or str(runtime_dir.resolve())
+            session = str((runtime_dir / wayland_display).resolve())
         key = hashlib.sha256(os.fsencode(session)).hexdigest()
         # An absolute socket can be used with or without XDG_RUNTIME_DIR.
         return "Wayland", f"Wayland session {session}", WAYLAND_LOCK_DIR / f"breakout-wayland-{key}.lock"
@@ -252,7 +270,7 @@ def main():
     signal.signal(signal.SIGHUP, on_signal)
     try:
         return run(args)
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, OverflowError) as error:
         note(f"launch failed: {error}", error=True)
         return 1
 
