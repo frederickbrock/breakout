@@ -19,15 +19,14 @@ checks:                        # coder must pass all before opening/updating a P
   - trunk build
 functional:
   setup: []
-  run:                         # tester runs these, in order
+  run:                         # run for issues that need native behavior exercised
     - cargo build
-    - scripts/native-run.sh --label <issue-id>   # native desktop (X11 via WSLg); never a bare `cargo run`
-  # Drive and screenshot ONLY the window id native-run.sh prints (xdotool key/mousemove/click
-  # --window <id>, import -window <id>, scripts/window-close.py <id>); never search for a
-  # window named plain "Breakout". Exit 75 = display busy (another agent holds it): use
-  # --wait <secs> or retry later. How-to: scripts/README.md.
+    - scripts/native-run.sh --label <issue-id> --smoke
+  # Docs-only issues use their acceptance criteria without launching the game.
+  # For X11 interactive testing, target only the launcher's printed window ID.
+  # Exit 75 means the graphical session is busy; use --wait <secs> or retry later.
   teardown: []
-  acceptance: native           # exercise acceptance criteria in the native window
+  acceptance: native           # exercise issue-specific behavior on the relevant desktop backend
 pr:
   reviewers: [frederickbrock]
   draft_first: true

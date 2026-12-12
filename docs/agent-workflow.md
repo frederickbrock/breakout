@@ -192,6 +192,13 @@ stateDiagram-v2
     prstage --> [*]: merged (you, or auto)
 ```
 
+For native changes, the tester builds with `cargo build` and runs
+`scripts/native-run.sh --label <issue-id> --smoke` on the desktop backends
+required by the issue. The same command exercises the menu and level startup
+on macOS, Linux X11 and Linux Wayland. For docs-only changes, the tester
+verifies the issue's acceptance criteria without launching the game. See
+[scripts/README.md](../scripts/README.md) for interactive native testing.
+
 **Fewer bounces** (sim-ikx.4). On 2026-10-04, 23 of 30 bounces were master
 conflicts that appeared while a PR waited in review, test or pr. Four rules
 keep them rare and cheap:

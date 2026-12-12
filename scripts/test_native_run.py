@@ -1,0 +1,166 @@
+"""Exercise launcher supervision with a fake Cargo and no desktop."""
+
+import os
+from pathlib import Path
+import signal
+import subprocess
+import sys
+import tempfile
+import textwrap
+import time
+import unittest
+from unittest.mock import patch
+
+import native_run
+
+
+RUNNER = """
+import os
+from pathlib import Path
+import sys
+import native_run
+
+lock = Path(os.environ["TEST_LOCK"])
+native_run.graphical_session = lambda: ("Wayland", "test session", lock)
+sys.exit(native_run.main())
+"""
+
+FAKE_CARGO = r"""
+import os
+from pathlib import Path
+import signal
+import subprocess
+import sys
+
+assert sys.argv[1:] == ["run", "--release", "--", "--test-arg"]
+assert os.environ["BREAKOUT_WINDOW_TITLE"] == "Breakout [test@local sim-test]"
+progress = Path(os.environ["BREAKOUT_NATIVE_SMOKE"])
+mode = os.environ["TEST_MODE"]
+if mode == "launch-failure":
+    sys.exit(2)
+progress.write_text("launch\n")
+if mode == "menu-failure":
+    sys.exit(3)
+if mode == "level-only":
+    progress.write_text("launch\nlevel\n")
+    sys.exit(0)
+with progress.open("a") as output:
+    output.write("menu\n")
+    if mode == "success":
+        output.write("level\n")
+        sys.exit(0)
+if mode == "early-exit":
+    sys.exit(0)
+
+# Let the launcher prove it can kill a child as well as Cargo. Reap that
+# child on SIGTERM so the test works even on hosts whose PID 1 won't reap it.
+child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+def stop(_signal, _frame):
+    child.wait(timeout=2)
+    sys.exit(0)
+signal.signal(signal.SIGTERM, stop)
+Path(os.environ["TEST_READY"]).write_text(str(child.pid))
+signal.pause()
+"""
+
+
+class LauncherTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.directory = Path(self.temp.name)
+        cargo = self.directory / "cargo"
+        cargo.write_text(f"#!{sys.executable}\n" + textwrap.dedent(FAKE_CARGO))
+        cargo.chmod(0o755)
+        self.env = {
+            **os.environ,
+            "AGENT_ACTOR": "test@local",
+            "PATH": f"{self.directory}{os.pathsep}{os.environ.get('PATH', '')}",
+            "TEST_LOCK": str(self.directory / "display.lock"),
+            "TEST_READY": str(self.directory / "ready"),
+        }
+
+    def launch(self, mode, *options):
+        process = subprocess.Popen(
+            [
+                sys.executable, "-B", "-c", RUNNER, "--label", "sim-test",
+                "--smoke", *options, "--", "--release", "--", "--test-arg",
+            ],
+            cwd=Path(__file__).resolve().parent,
+            env={**self.env, "TEST_MODE": mode},
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+        )
+        self.addCleanup(self.stop_launcher, process)
+        return process
+
+    @staticmethod
+    def stop_launcher(process):
+        if process.poll() is None:
+            process.terminate()
+        process.communicate(timeout=5)
+
+    def assert_result(self, process, status, message):
+        output, _ = process.communicate(timeout=6)
+        self.assertEqual(process.returncode, status, output)
+        self.assertIn(message, output)
+
+    def test_smoke_requires_both_milestones_and_successful_exit(self):
+        for mode, status, message in [
+            ("launch-failure", 2, "failed during launch"),
+            ("menu-failure", 3, "failed during menu startup"),
+            ("early-exit", 1, "failed during level startup"),
+            ("level-only", 1, "milestones required"),
+            ("success", 0, "smoke passed (menu and level started)"),
+        ]:
+            with self.subTest(mode=mode):
+                self.assert_result(self.launch(mode), status, message)
+
+    def test_timeout_cleans_up_the_game_group_and_releases_the_lock(self):
+        self.assert_result(self.launch("hold", "--timeout", "2"), 124, "timed out during level startup")
+        child = int((self.directory / "ready").read_text())
+        with self.assertRaises(ProcessLookupError):
+            os.kill(child, 0)
+        self.assert_result(self.launch("success"), 0, "smoke passed")
+
+    def test_busy_wait_and_interrupt(self):
+        active = self.launch("hold")
+        ready = self.directory / "ready"
+        deadline = time.monotonic() + 5
+        while not ready.exists() and time.monotonic() < deadline:
+            time.sleep(0.02)
+        child = int(ready.read_text())
+        self.assert_result(self.launch("success"), 75, "busy: test@local (sim-test)")
+
+        since = time.monotonic()
+        self.assert_result(self.launch("success", "--wait", "1"), 75, "busy")
+        self.assertGreaterEqual(time.monotonic() - since, 1)
+
+        waiter = self.launch("success", "--wait", "5")
+        active.send_signal(signal.SIGINT)
+        self.assert_result(active, 130, "window title")
+        with self.assertRaises(ProcessLookupError):
+            os.kill(child, 0)
+        self.assert_result(waiter, 0, "smoke passed")
+
+    def test_linux_session_keys_follow_the_backend(self):
+        with (
+            patch.object(native_run.sys, "platform", "linux"),
+            patch.object(Path, "is_dir", return_value=False),
+            patch.dict(os.environ, {"XDG_RUNTIME_DIR": str(self.directory), "DISPLAY": ":7"}, clear=True),
+        ):
+            self.assertEqual(native_run.graphical_session()[2], self.directory / "breakout-display-_7.lock")
+            os.environ["DISPLAY"] = ":8"
+            self.assertEqual(native_run.graphical_session()[2], self.directory / "breakout-display-_8.lock")
+            os.environ["WAYLAND_DISPLAY"] = "wayland-1"
+            backend, _, lock = native_run.graphical_session()
+            self.assertEqual(backend, "Wayland")
+            del os.environ["DISPLAY"]
+            self.assertEqual(native_run.graphical_session()[2], lock)
+            os.environ["WAYLAND_DISPLAY"] = "wayland-2"
+            self.assertNotEqual(native_run.graphical_session()[2], lock)
+
+
+if __name__ == "__main__":
+    unittest.main()
