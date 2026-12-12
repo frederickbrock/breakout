@@ -96,7 +96,7 @@ jobs:
   # Loads the built site in headless Chromium (software WebGL2) and checks
   # it reaches the menu and starts a level with no console errors, panics or
   # failed requests (scripts/web_smoke.py; known-harmless noise in
-  # scripts/web-smoke.allow). Not a required check yet.
+  # scripts/web-smoke.allow). Required on master alongside native and web.
   web-smoke:
     needs: web
     # Pinned: Playwright 1.55 can't install chromium on ubuntu-26.04 (ubuntu-latest).
