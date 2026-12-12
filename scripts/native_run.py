@@ -18,6 +18,7 @@ import time
 
 EXIT_BUSY = 75
 EXIT_TIMEOUT = 124
+WAYLAND_LOCK_DIR = Path("/tmp")
 interrupted = 0
 
 
@@ -59,20 +60,21 @@ def graphical_session():
     wayland_display = os.getenv("WAYLAND_DISPLAY")
     wayland_socket = os.getenv("WAYLAND_SOCKET")
     runtime = os.getenv("XDG_RUNTIME_DIR")
-    lock_dir = Path(runtime or "/tmp")
+    runtime_dir = Path(runtime or "/tmp")
     # Match winit's Wayland preference and the game's WSLg X11 workaround.
     if (wayland_display or wayland_socket) and not (display and Path("/mnt/wslg").is_dir()):
         if wayland_display:
-            session = str((lock_dir / wayland_display).resolve())
+            session = str((runtime_dir / wayland_display).resolve())
         else:
             # A preconnected FD number is local to each process. Use the
             # login session (or runtime directory) when no socket path is given.
-            session = os.getenv("XDG_SESSION_ID") or str(lock_dir.resolve())
+            session = os.getenv("XDG_SESSION_ID") or str(runtime_dir.resolve())
         key = hashlib.sha256(os.fsencode(session)).hexdigest()
-        return "Wayland", f"Wayland session {session}", lock_dir / f"breakout-wayland-{key}.lock"
+        # An absolute socket can be used with or without XDG_RUNTIME_DIR.
+        return "Wayland", f"Wayland session {session}", WAYLAND_LOCK_DIR / f"breakout-wayland-{key}.lock"
     if display:
         key = re.sub(r"[^A-Za-z0-9]", "_", display)
-        return "X11", f"display {display}", lock_dir / f"breakout-display-{key}.lock"
+        return "X11", f"display {display}", runtime_dir / f"breakout-display-{key}.lock"
     raise OSError("no graphical session (set DISPLAY, WAYLAND_DISPLAY or WAYLAND_SOCKET)")
 
 
@@ -247,6 +249,7 @@ def main():
         parser.error("--wait must be nonnegative and --timeout must be positive")
     signal.signal(signal.SIGINT, on_signal)
     signal.signal(signal.SIGTERM, on_signal)
+    signal.signal(signal.SIGHUP, on_signal)
     try:
         return run(args)
     except (OSError, ValueError) as error:

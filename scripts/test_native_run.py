@@ -21,7 +21,11 @@ import sys
 import native_run
 
 lock = Path(os.environ["TEST_LOCK"])
-native_run.graphical_session = lambda: ("Wayland", "test session", lock)
+if os.getenv("WAYLAND_DISPLAY"):
+    native_run.sys.platform = "linux"
+    native_run.WAYLAND_LOCK_DIR = lock.parent
+else:
+    native_run.graphical_session = lambda: ("Wayland", "test session", lock)
 sys.exit(native_run.main())
 """
 
@@ -36,6 +40,13 @@ assert sys.argv[1:] == ["run", "--release", "--", "--test-arg"]
 assert os.environ["BREAKOUT_WINDOW_TITLE"] == "Breakout [test@local sim-test]"
 progress = Path(os.environ["BREAKOUT_NATIVE_SMOKE"])
 mode = os.environ["TEST_MODE"]
+if previous := os.getenv("TEST_PREVIOUS_CHILD"):
+    try:
+        os.kill(int(previous), 0)
+    except ProcessLookupError:
+        pass
+    else:
+        sys.exit("the previous game is still running")
 if mode == "launch-failure":
     sys.exit(2)
 progress.write_text("launch\n")
@@ -79,15 +90,16 @@ class LauncherTests(unittest.TestCase):
             "TEST_LOCK": str(self.directory / "display.lock"),
             "TEST_READY": str(self.directory / "ready"),
         }
+        self.env.pop("WAYLAND_DISPLAY", None)
 
-    def launch(self, mode, *options):
+    def launch(self, mode, *options, env=None):
         process = subprocess.Popen(
             [
                 sys.executable, "-B", "-c", RUNNER, "--label", "sim-test",
                 "--smoke", *options, "--", "--release", "--", "--test-arg",
             ],
             cwd=Path(__file__).resolve().parent,
-            env={**self.env, "TEST_MODE": mode},
+            env={**(self.env if env is None else env), "TEST_MODE": mode},
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
@@ -124,13 +136,18 @@ class LauncherTests(unittest.TestCase):
             os.kill(child, 0)
         self.assert_result(self.launch("success"), 0, "smoke passed")
 
-    def test_busy_wait_and_interrupt(self):
-        active = self.launch("hold")
+    def wait_for_game(self):
         ready = self.directory / "ready"
         deadline = time.monotonic() + 5
-        while not ready.exists() and time.monotonic() < deadline:
+        while time.monotonic() < deadline:
+            if ready.exists() and (pid := ready.read_text()):
+                return int(pid)
             time.sleep(0.02)
-        child = int(ready.read_text())
+        self.fail("fake game did not start")
+
+    def test_busy_wait_and_interrupt(self):
+        active = self.launch("hold")
+        child = self.wait_for_game()
         self.assert_result(self.launch("success"), 75, "busy: test@local (sim-test)")
 
         since = time.monotonic()
@@ -143,6 +160,34 @@ class LauncherTests(unittest.TestCase):
         with self.assertRaises(ProcessLookupError):
             os.kill(child, 0)
         self.assert_result(waiter, 0, "smoke passed")
+
+    def test_hangup_cleans_up_the_game_before_unlocking(self):
+        active = self.launch("hold")
+        child = self.wait_for_game()
+
+        def stop_orphan():
+            try:
+                os.killpg(os.getpgid(child), signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+
+        self.addCleanup(stop_orphan)
+        waiter = self.launch(
+            "success", "--wait", "5", env={**self.env, "TEST_PREVIOUS_CHILD": str(child)}
+        )
+        active.send_signal(signal.SIGHUP)
+        self.assertEqual(active.wait(timeout=6), 128 + signal.SIGHUP)
+        self.assert_result(waiter, 0, "smoke passed")
+
+    def test_absolute_wayland_socket_shares_lock_without_runtime_dir(self):
+        runtime = self.directory / "runtime"
+        runtime.mkdir()
+        env = {**self.env, "WAYLAND_DISPLAY": str(runtime / "wayland-1")}
+        for key in ("DISPLAY", "WAYLAND_SOCKET", "XDG_RUNTIME_DIR"):
+            env.pop(key, None)
+        self.launch("hold", env={**env, "XDG_RUNTIME_DIR": str(runtime)})
+        self.wait_for_game()
+        self.assert_result(self.launch("success", env=env), 75, "busy")
 
     def test_linux_session_keys_follow_the_backend(self):
         with (

@@ -34,9 +34,9 @@ scripts/native-run.sh --label <issue-id> -- --release
 - The window title is `Breakout [<actor> <label>]`, using `AGENT_ACTOR` or
   `user@worktree`. In interactive X11 sessions, the launcher also prints
   `native-run: window id: <id>` when `xdotool` finds that window.
-- The launcher puts Cargo and the game in their own process group. After
-  success, failure, Ctrl-C (130), or SIGTERM (143), it stops the group before
-  releasing the session lock.
+- The launcher puts Cargo and the game in their own process group. It stops
+  the group before releasing the session lock on success, failure, terminal
+  hangup (129), Ctrl-C (130), or SIGTERM (143).
 
 ## Driving and screenshotting on X11
 
