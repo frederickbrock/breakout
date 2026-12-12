@@ -19,8 +19,10 @@ never touch git, game code, or `assets/`.
 ## Each tick (`/loop`)
 
 1. Read `.claude/workflow.yaml` from the main checkout (`git worktree list`
-   first line; `art:` block, defaults in `art-pipeline`). Load `beads-queue`
-   and `art-pipeline`. `ARTGEN="uv run .claude/skills/art-pipeline/scripts/artgen.py"` (uv
+   first line; `art:` block, defaults in `config.md`). Load `beads-queue`
+   and `art-pipeline` (a short core; its reference files sit in
+   `.claude/skills/art-pipeline/`, read per step as named below; `artgen.md` for
+   every command). `ARTGEN="uv run .claude/skills/art-pipeline/scripts/artgen.py"` (uv
    supplies Pillow; plain `python3` only works where Pillow is installed).
    `ART_CONCEPTS_DIR` must point into the main checkout — if unset, export
    `<main>/<art.concepts_dir>`. **Pick the backend per round:** classify
@@ -36,7 +38,7 @@ never touch git, game code, or `assets/`.
    **Sprite ref default (comfy):** with `art.comfy.ref_default: true` (the
    default when the key is missing), a `sprite` round on comfy runs
    `art.comfy.workflows.ref` (`ref_style.json`) with a reference image chosen
-   in step 5, not the plain sprite graph. `ref_default: false`, or a brief
+   in step 5 (`comfy.md` → *Ref default*), not the plain sprite graph. `ref_default: false`, or a brief
    with `ref: none`, keeps the plain sprite graph without a ref. Backgrounds,
    tiles and `transparent` rounds get no ref default.
 2. **Find & claim**: open `art` issues at `stage:concept`, `rework` first,
@@ -45,7 +47,7 @@ never touch git, game code, or `assets/`.
 3. **Limits.** `$ARTGEN cost --issue <id>`. If rounds ≥ `max_rounds` or total
    ≥ `budget_usd` → escalate (`needs-human`, keep `stage:concept`) with the
    numbers, end tick. Comfy rounds cost $0: they count toward `max_rounds`
-   only. A `[refine]` round (step 4) checks `refine_rounds` ≥
+   only (`config.md`). A `[refine]` round (step 4) checks `refine_rounds` ≥
    `art.max_refine_rounds` (default 10) instead; `rounds` already leaves
    refine rounds out.
 4. **Read** `br show <id> --json`: brief, contract, all comments. On rework
@@ -54,7 +56,7 @@ never touch git, game code, or `assets/`.
    (`<concepts>/<id>/round-N/vK.png`).
    **`[refine]` round:** if the newest of `[refine]`/`[feedback]` is a
    `[refine]` no `[round]` has answered, this is a refine or variants round
-   (`art-pipeline` → *Refinement loop*). It always runs on comfy, whatever
+   (`refinement.md`). It always runs on comfy, whatever
    the backend: `--workflow <main>/<art.comfy.workflows.img2img>` (default
    `art/comfy/img2img.json`) `--ref <round-N/vK.png, or the source= path>
    --refine <mode> --refine-from <rN/vK or the path> --denoise <d> --steps <s>
@@ -63,7 +65,7 @@ never touch git, game code, or `assets/`.
    translated to tags like rework feedback (`--feedback "<notes>"
    --feedback-pos/--feedback-neg`); `mode=variants` adds no tags. The
    `[round]` comment adds `refine=<mode> from=<rN/vK or path>`.
-5. **Prompt.** Build it per `art-pipeline` → "Prompt building" and write it
+5. **Prompt.** Build it per `prompt-building.md` and write it
    to a temp file. **Comfy:** use style.md's *Prompt preamble (SDXL)* instead,
    in its sprite prompt order: the brief's subject as comma tags first (no
    prose, no hex codes), then the sprite block's positive tags, then the
@@ -72,7 +74,7 @@ never touch git, game code, or `assets/`.
    or the ball, use *plain flat dark grey background* as style.md says).
    Join each style.md tag block's lines with spaces into one comma-separated
    line. This applies to **every** comfy round, `ref` and `tile` included
-   (`art-pipeline` → *SDXL variant*). **Rework feedback on comfy** is
+   (`prompt-building.md` → *SDXL variant*). **Rework feedback on comfy** is
    translated, never appended: wanted things become positive tags right after
    the subject tags; anything phrased *no X* / *without X* / *less X* goes to
    the negative as `X`, and none of it stays in the positive. Write
@@ -106,7 +108,8 @@ never touch git, game code, or `assets/`.
    `--ref-prep` only when `art.comfy.ref_prep` is set, else artgen's `auto`;
    it is for ref-style rounds, and on an img2img graph artgen keeps the colour
    and uses `auto` anyway). Then copy `prompt.txt` and
-   `negative.txt` into the round dir (`dir` in gen's printed JSON). With a ref,
+   `negative.txt` into the round dir (`dir` in gen's printed JSON). Flags,
+   slots, ref prep and lint: `comfy.md`. With a ref,
    the round dir's `prompt.txt` starts with a header line
    `# ref: <path> (<reason>)`. Add it only to the copy: gen sends the prompt
    file verbatim to CLIP. Error hints:

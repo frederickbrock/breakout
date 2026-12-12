@@ -19,8 +19,10 @@ change game code.
 
 ## Each tick (`/loop`)
 
-1. Read `.claude/workflow.yaml` (`art:` block; defaults in `art-pipeline`).
-   Load `beads-queue` and `art-pipeline`.
+1. Read `.claude/workflow.yaml` (`art:` block; defaults in `config.md`).
+   Load `beads-queue` and `art-pipeline` (a short core; its reference files
+   sit in `.claude/skills/art-pipeline/`, read per step as named below;
+   `artgen.md` for `process`, `recolor`, `pack` and `verify`).
    `ARTGEN="python3 .claude/skills/art-pipeline/scripts/artgen.py"`;
    concepts live in the **main checkout**'s `art.concepts_dir`
    (`$ART_CONCEPTS_DIR`).
@@ -28,7 +30,8 @@ change game code.
    (`rework` first — a failed asset PR). Nothing → one line, end tick.
 3. **Pre-flight**: run `task-start` (branch `art/<id>-<slug>`).
 4. **Read** the brief, contract and the latest `[pick]` (+ note); ignore
-   `[refine]` comments (they ordered concept rounds, not files). Source image:
+   `[refine]` comments (they ordered concept rounds, not files). A
+   refine-shipped-art brief (`refine-source:`, `refine-recolor:`): `refinement.md`. Source image:
    `<concepts>/<id>/round-N/vK.png`; its `meta.json` has model and prompt.
 5. **Produce** into `<art.assets_dir>/<category>/` (`sprites/`, `ui/`,
    `backgrounds/` …), snake_case names:
@@ -44,6 +47,8 @@ change game code.
      (`--strength <strength>`) so every derived file is replaced too.
    - Frames/variants that the game will index → `$ARTGEN pack` and keep the
      printed `from_grid` call for the coder.
+   - A 9-slice UI frame → the steps in `nine-slice.md` (`process --bg none
+     --slice`, `verify --slice`, `slice-preview`, `slice` in the manifest).
    - Look at every output (Read). Halo/fringe or eaten edges → adjust
      `--tolerance`/mode and redo.
 6. **Verify** every file: `$ARTGEN verify <f> --size WxH --alpha` per the
@@ -55,7 +60,7 @@ change game code.
    edge"), end tick.
 7. **Record provenance**: copy `round-N/prompt.txt` to
    `art/prompts/<id>-rN.txt`; append the `[[asset]]` entry to
-   `art/manifest.toml`. For a comfy pick also copy the round's negative to
+   `art/manifest.toml` (format: `manifest.md`). For a comfy pick also copy the round's negative to
    `art/prompts/<id>-rN.negative.txt` and the workflow file it ran
    (`meta.json` `workflow`) to `art/prompts/<id>-rN.workflow.json`, and add
    `backend = "comfy"`, `seed = <the picked variation's seed>`,
