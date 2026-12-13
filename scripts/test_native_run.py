@@ -94,17 +94,18 @@ class LauncherTests(unittest.TestCase):
             "PATH": f"{self.directory}{os.pathsep}{os.environ.get('PATH', '')}",
             "TEST_LOCK": str(self.directory / "display.lock"),
             "TEST_READY": str(self.directory / "ready"),
+            "PYTHONPATH": str(Path(__file__).resolve().parent),
         }
         self.env.pop("WAYLAND_DISPLAY", None)
         self.env.pop("WAYLAND_SOCKET", None)
 
-    def launch(self, mode, *options, env=None, pass_fds=()):
+    def launch(self, mode, *options, env=None, pass_fds=(), cwd=None):
         process = subprocess.Popen(
             [
                 sys.executable, "-B", "-c", RUNNER, "--label", "sim-test",
                 "--smoke", *options, "--", "--release", "--", "--test-arg",
             ],
-            cwd=Path(__file__).resolve().parent,
+            cwd=cwd or Path(__file__).resolve().parent,
             env={**(self.env if env is None else env), "TEST_MODE": mode},
             pass_fds=pass_fds,
             stdout=subprocess.PIPE,
@@ -232,6 +233,62 @@ class LauncherTests(unittest.TestCase):
             active.terminate()
             self.assert_result(active, 128 + signal.SIGTERM, "window title")
             self.assert_result(self.launch("success", env=env), 0, "smoke passed")
+
+    def test_relative_wayland_peer_shares_lock_across_worktrees_and_direct_launches(self):
+        runtime = self.directory / "runtime"
+        first_checkout = self.directory / "first"
+        second_checkout = self.directory / "second"
+        for directory in (runtime, first_checkout, second_checkout):
+            directory.mkdir()
+
+        peer = "wayland-0"
+        socket_path = runtime / peer
+        env = {**self.env, "XDG_RUNTIME_DIR": str(runtime), "WAYLAND_DISPLAY": peer}
+        env.pop("DISPLAY", None)
+        with (
+            socket.socket(socket.AF_UNIX) as listener,
+            socket.socket(socket.AF_UNIX) as first,
+            socket.socket(socket.AF_UNIX) as second,
+        ):
+            original_cwd = Path.cwd()
+            try:
+                os.chdir(runtime)
+                listener.bind(peer)
+            finally:
+                os.chdir(original_cwd)
+            listener.listen()
+            first.connect(str(socket_path))
+            second.connect(str(socket_path))
+
+            active = self.launch(
+                "hold",
+                env={**env, "WAYLAND_SOCKET": str(first.fileno()), "TEST_WAYLAND_PEER": peer},
+                pass_fds=(first.fileno(),),
+                cwd=first_checkout,
+            )
+            self.wait_for_game()
+            contender = self.launch(
+                "success",
+                env={
+                    **env,
+                    "WAYLAND_DISPLAY": "wayland-1",
+                    "WAYLAND_SOCKET": str(second.fileno()),
+                    "TEST_WAYLAND_PEER": peer,
+                },
+                pass_fds=(second.fileno(),),
+                cwd=second_checkout,
+            )
+            self.assert_result(contender, 75, "busy")
+
+            for display in (peer, str(socket_path)):
+                with self.subTest(direct_display=display):
+                    direct = self.launch(
+                        "success", env={**env, "WAYLAND_DISPLAY": display}, cwd=second_checkout
+                    )
+                    self.assert_result(direct, 75, "busy")
+            active.terminate()
+            self.assert_result(active, 128 + signal.SIGTERM, "window title")
+            self.assert_result(self.launch("success", env=env, cwd=second_checkout), 0, "smoke passed")
 
     def test_linux_session_keys_follow_the_backend(self):
         with (

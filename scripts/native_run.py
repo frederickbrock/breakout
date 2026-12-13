@@ -81,7 +81,9 @@ def graphical_session():
             if isinstance(peer, bytes) and peer.startswith(b"\0"):
                 session = repr(peer)  # Linux abstract socket, outside the filesystem.
             elif peer:
-                session = str(Path(os.fsdecode(peer)).resolve())
+                # A compositor bound to a relative name reports it verbatim.
+                # Resolve it in the Wayland runtime directory, as for a direct launch.
+                session = str((runtime_dir / os.fsdecode(peer)).resolve())
             else:
                 # Unnamed connections (such as socketpairs) have no compositor path.
                 session = os.getenv("XDG_SESSION_ID") or str(runtime_dir.resolve())
