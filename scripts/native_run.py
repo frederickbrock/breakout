@@ -21,7 +21,8 @@ import time
 
 EXIT_BUSY = 75
 EXIT_TIMEOUT = 124
-WAYLAND_LOCK_DIR = Path("/tmp")
+# Share Linux session locks across different launcher environments.
+LINUX_LOCK_DIR = Path("/tmp")
 # Linux netlink and unix_diag UAPI (include/uapi/linux/{netlink,sock_diag,unix_diag}.h).
 NETLINK_SOCK_DIAG = 4
 SOCK_DIAG_BY_FAMILY = 20
@@ -169,16 +170,15 @@ def graphical_session():
     display = os.getenv("DISPLAY")
     wayland_display = os.getenv("WAYLAND_DISPLAY")
     wayland_socket = os.getenv("WAYLAND_SOCKET")
-    runtime = os.getenv("XDG_RUNTIME_DIR")
-    runtime_dir = Path(runtime or "/tmp")
     # Match winit's Wayland preference and the game's WSLg X11 workaround.
     if (wayland_display or wayland_socket) and not (display and Path("/mnt/wslg").is_dir()):
+        runtime_dir = Path(os.getenv("XDG_RUNTIME_DIR") or "/tmp")
         session, identity = wayland_session(runtime_dir, wayland_display, wayland_socket)
         key = hashlib.sha256(repr(identity).encode()).hexdigest()
-        return "Wayland", f"Wayland session {session}", WAYLAND_LOCK_DIR / f"breakout-wayland-{key}.lock"
+        return "Wayland", f"Wayland session {session}", LINUX_LOCK_DIR / f"breakout-wayland-{key}.lock"
     if display:
         key = re.sub(r"[^A-Za-z0-9]", "_", display)
-        return "X11", f"display {display}", runtime_dir / f"breakout-display-{key}.lock"
+        return "X11", f"display {display}", LINUX_LOCK_DIR / f"breakout-display-{key}.lock"
     raise OSError("no graphical session (set DISPLAY, WAYLAND_DISPLAY or WAYLAND_SOCKET)")
 
 

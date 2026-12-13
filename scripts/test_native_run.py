@@ -23,7 +23,7 @@ import sys
 import native_run
 
 lock = Path(os.environ["TEST_LOCK"])
-if os.getenv("WAYLAND_DISPLAY") or os.getenv("WAYLAND_SOCKET"):
+if os.getenv("DISPLAY") or os.getenv("WAYLAND_DISPLAY") or os.getenv("WAYLAND_SOCKET"):
     # macOS can validate the launcher and its lock with real Unix sockets,
     # while Linux also tests the kernel's resolution of the inherited FD.
     if sys.platform != "linux":
@@ -34,7 +34,7 @@ if os.getenv("WAYLAND_DISPLAY") or os.getenv("WAYLAND_SOCKET"):
 
         native_run.inherited_wayland_identity = fixture_identity
     native_run.sys.platform = "linux"
-    native_run.WAYLAND_LOCK_DIR = lock.parent
+    native_run.LINUX_LOCK_DIR = lock.parent
 else:
     native_run.graphical_session = lambda: ("Wayland", "test session", lock)
 sys.exit(native_run.main())
@@ -143,6 +143,7 @@ class LauncherTests(unittest.TestCase):
         }
         self.env.pop("WAYLAND_DISPLAY", None)
         self.env.pop("WAYLAND_SOCKET", None)
+        self.env.pop("DISPLAY", None)
 
     def launch(self, mode, *options, env=None, pass_fds=(), cwd=None):
         process = subprocess.Popen(
@@ -231,6 +232,27 @@ class LauncherTests(unittest.TestCase):
         active.send_signal(signal.SIGHUP)
         self.assertEqual(active.wait(timeout=6), 128 + signal.SIGHUP)
         self.assert_result(waiter, 0, "smoke passed")
+
+    def test_x11_display_shares_lock_across_runtime_directories(self):
+        first_runtime = self.directory / "first-runtime"
+        second_runtime = self.directory / "second-runtime"
+        first_runtime.mkdir()
+        second_runtime.mkdir()
+        env = {**self.env, "DISPLAY": ":74", "XDG_RUNTIME_DIR": str(first_runtime)}
+        active = self.launch("hold", env=env)
+        self.wait_for_game()
+
+        contender = {**env, "XDG_RUNTIME_DIR": str(second_runtime)}
+        since = time.monotonic()
+        self.assert_result(self.launch("success", "--wait", "1", env=contender), 75, "display :74 busy")
+        self.assertGreaterEqual(time.monotonic() - since, 1)
+        del contender["XDG_RUNTIME_DIR"]
+        self.assert_result(self.launch("success", env=contender), 75, "display :74 busy")
+        self.assert_result(self.launch("success", env={**env, "DISPLAY": ":75"}), 0, "smoke passed")
+
+        active.terminate()
+        self.assert_result(active, 128 + signal.SIGTERM, "window title")
+        self.assert_result(self.launch("success", env=contender), 0, "smoke passed")
 
     def test_absolute_wayland_socket_shares_lock_without_runtime_dir(self):
         runtime = self.directory / "runtime"
@@ -367,6 +389,7 @@ class LauncherTests(unittest.TestCase):
             socket.socket(socket.AF_UNIX) as first,
             socket.socket(socket.AF_UNIX) as second,
             patch.object(native_run.sys, "platform", "linux"),
+            patch.object(native_run, "LINUX_LOCK_DIR", self.directory),
             patch.object(Path, "is_dir", return_value=False),
             patch.dict(os.environ, {"XDG_RUNTIME_DIR": str(self.directory), "DISPLAY": ":7"}, clear=True),
         ):

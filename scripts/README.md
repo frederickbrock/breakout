@@ -27,11 +27,11 @@ scripts/native-run.sh --label <issue-id> -- --release
 ```
 
 - The launcher locks the graphical session for the run. X11 uses `DISPLAY`
-  so separate displays can run concurrently. Wayland uses the compositor
-  socket, and macOS uses the graphical login session. When Linux cannot
-  identify the compositor behind an inherited `WAYLAND_SOCKET`, the
-  launcher exits before starting Cargo. In that case, unset `WAYLAND_SOCKET`
-  and use a reachable compositor with `WAYLAND_DISPLAY`.
+  across runtime directories, so separate displays can run concurrently.
+  Wayland uses the compositor socket, and macOS uses the graphical login
+  session. If Linux cannot identify the compositor behind an inherited
+  `WAYLAND_SOCKET`, the launcher exits before starting Cargo. In that case,
+  unset `WAYLAND_SOCKET` and use a reachable compositor with `WAYLAND_DISPLAY`.
   A busy session exits 75 and names its holder. `--wait` bounds how long the
   launcher waits for that lock.
 - The window title is `Breakout [<actor> <label>]`, using `AGENT_ACTOR` or
