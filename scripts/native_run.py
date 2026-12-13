@@ -11,6 +11,8 @@ import re
 import shutil
 import signal
 import socket
+import stat
+import struct
 import subprocess
 import sys
 import tempfile
@@ -20,6 +22,22 @@ import time
 EXIT_BUSY = 75
 EXIT_TIMEOUT = 124
 WAYLAND_LOCK_DIR = Path("/tmp")
+# Linux netlink and unix_diag UAPI (include/uapi/linux/{netlink,sock_diag,unix_diag}.h).
+NETLINK_SOCK_DIAG = 4
+SOCK_DIAG_BY_FAMILY = 20
+NLM_F_REQUEST_DUMP = 0x301
+NLMSG_ERROR, NLMSG_DONE = 2, 3
+NLM_F_DUMP_INTR = 0x10
+UNIX_DIAG_VFS, UNIX_DIAG_PEER, UNIX_DIAG_ICONS = 1, 2, 3
+UDIAG_SHOW_VFS_PEER_ICONS = 0x0E
+NETLINK_HEADER = struct.Struct("=IHHII")
+UNIX_DIAG_REQUEST = struct.Struct("=BBHIIIII")
+UNIX_DIAG_MESSAGE = struct.Struct("=BBBBIII")
+NETLINK_ATTRIBUTE = struct.Struct("=HH")
+U32 = struct.Struct("=I")
+VFS_IDENTITY = struct.Struct("=II")
+
+
 interrupted = 0
 
 
@@ -49,13 +67,93 @@ def mac_session():
     return session.value
 
 
-def wayland_peer(fd):
+def socket_diagnostics():
+    """Read VFS identities, peer inodes, and pending clients from Linux."""
+    request = UNIX_DIAG_REQUEST.pack(
+        socket.AF_UNIX, 0, 0, 0xFFFFFFFF, 0, UDIAG_SHOW_VFS_PEER_ICONS, 0xFFFFFFFF, 0xFFFFFFFF
+    )
+    header = NETLINK_HEADER.pack(
+        NETLINK_HEADER.size + len(request), SOCK_DIAG_BY_FAMILY, NLM_F_REQUEST_DUMP, 1, 0
+    )
+    with socket.socket(socket.AF_NETLINK, socket.SOCK_RAW, NETLINK_SOCK_DIAG) as diagnostic:
+        diagnostic.settimeout(1)
+        diagnostic.sendto(header + request, (0, 0))
+        while True:
+            packet, _, flags, sender = diagnostic.recvmsg(65536)
+            if not packet or flags & socket.MSG_TRUNC or sender != (0, 0):
+                raise OSError("invalid Linux Unix socket diagnostic response")
+            offset = 0
+            while offset < len(packet):
+                length, kind, flags, sequence, _ = NETLINK_HEADER.unpack_from(packet, offset)
+                if sequence != 1 or not NETLINK_HEADER.size <= length <= len(packet) - offset:
+                    raise OSError("invalid Linux Unix socket diagnostic message")
+                payload = packet[offset + NETLINK_HEADER.size : offset + length]
+                offset += (length + 3) & ~3
+                if flags & NLM_F_DUMP_INTR or kind == NLMSG_ERROR:
+                    raise OSError("Linux Unix socket diagnostics failed")
+                if kind == NLMSG_DONE:
+                    if payload and U32.unpack_from(payload)[0]:
+                        raise OSError("Linux Unix socket diagnostics failed")
+                    return
+                if kind != SOCK_DIAG_BY_FAMILY or length < NETLINK_HEADER.size + UNIX_DIAG_MESSAGE.size:
+                    raise OSError("unexpected Linux Unix socket diagnostic message")
+                _, _, _, _, inode, _, _ = UNIX_DIAG_MESSAGE.unpack_from(payload)
+                attributes = {}
+                index = UNIX_DIAG_MESSAGE.size
+                while index < len(payload):
+                    size, attribute = NETLINK_ATTRIBUTE.unpack_from(payload, index)
+                    if size < NETLINK_ATTRIBUTE.size or index + size > len(payload):
+                        raise OSError("invalid Linux Unix socket diagnostic attribute")
+                    attributes[attribute] = payload[index + NETLINK_ATTRIBUTE.size : index + size]
+                    index += (size + 3) & ~3
+                yield inode, attributes
+
+
+def inherited_wayland_identity(fd):
+    # A connecting socket's peer inode is available after accept(). Before
+    # accept(), the listening socket instead lists this client in its queue.
+    client = os.fstat(fd).st_ino & 0xFFFFFFFF
+    for _ in range(2):  # The compositor may accept the connection during a dump.
+        sockets = dict(socket_diagnostics())
+        peer = sockets.get(client, {}).get(UNIX_DIAG_PEER)
+        if peer:
+            attributes = sockets.get(U32.unpack(peer)[0], {})
+            if identity := attributes.get(UNIX_DIAG_VFS):
+                return VFS_IDENTITY.unpack(identity)
+        for attributes in sockets.values():
+            identity = attributes.get(UNIX_DIAG_VFS)
+            pending = attributes.get(UNIX_DIAG_ICONS, b"")
+            if identity and (client,) in U32.iter_unpack(pending):
+                return VFS_IDENTITY.unpack(identity)
+    raise OSError("cannot identify the inherited Wayland compositor socket")
+
+
+def wayland_path_identity(path):
+    entry = path.stat()
+    if not stat.S_ISSOCK(entry.st_mode):
+        raise OSError(f"Wayland display is not a socket: {path}")
+    # unix_diag returns the low 32 bits of the inode and Linux's kernel dev_t.
+    return entry.st_ino & 0xFFFFFFFF, (os.major(entry.st_dev) << 20) | os.minor(entry.st_dev)
+
+
+def wayland_session(runtime_dir, display, fd):
+    if not fd:
+        path = (runtime_dir / display).resolve()
+        return str(path), wayland_path_identity(path)
+
     # Inspect the inherited connection without closing it before Cargo starts.
     connection = socket.socket(fileno=int(fd))
     try:
         if connection.family != socket.AF_UNIX or connection.type != socket.SOCK_STREAM:
             raise OSError("WAYLAND_SOCKET must be a connected Unix stream socket")
-        return connection.getpeername()
+        peer = connection.getpeername()
+        if isinstance(peer, bytes) and peer.startswith(b"\0"):
+            return repr(peer), peer
+        try:
+            identity = inherited_wayland_identity(connection.fileno())
+        except (OSError, struct.error) as error:
+            raise OSError(f"cannot lock the inherited Wayland connection: {error}") from error
+        return os.fsdecode(peer) or "inherited socket", identity
     finally:
         connection.detach()
 
@@ -75,22 +173,8 @@ def graphical_session():
     runtime_dir = Path(runtime or "/tmp")
     # Match winit's Wayland preference and the game's WSLg X11 workaround.
     if (wayland_display or wayland_socket) and not (display and Path("/mnt/wslg").is_dir()):
-        if wayland_socket:
-            # The Wayland client uses this connection before consulting WAYLAND_DISPLAY.
-            peer = wayland_peer(wayland_socket)
-            if isinstance(peer, bytes) and peer.startswith(b"\0"):
-                session = repr(peer)  # Linux abstract socket, outside the filesystem.
-            elif peer:
-                # A compositor bound to a relative name reports it verbatim.
-                # Resolve it in the Wayland runtime directory, as for a direct launch.
-                session = str((runtime_dir / os.fsdecode(peer)).resolve())
-            else:
-                # Unnamed connections (such as socketpairs) have no compositor path.
-                session = os.getenv("XDG_SESSION_ID") or str(runtime_dir.resolve())
-        else:
-            session = str((runtime_dir / wayland_display).resolve())
-        key = hashlib.sha256(os.fsencode(session)).hexdigest()
-        # An absolute socket can be used with or without XDG_RUNTIME_DIR.
+        session, identity = wayland_session(runtime_dir, wayland_display, wayland_socket)
+        key = hashlib.sha256(repr(identity).encode()).hexdigest()
         return "Wayland", f"Wayland session {session}", WAYLAND_LOCK_DIR / f"breakout-wayland-{key}.lock"
     if display:
         key = re.sub(r"[^A-Za-z0-9]", "_", display)

@@ -4,13 +4,14 @@ import os
 from pathlib import Path
 import signal
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
 import textwrap
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import native_run
 
@@ -23,6 +24,15 @@ import native_run
 
 lock = Path(os.environ["TEST_LOCK"])
 if os.getenv("WAYLAND_DISPLAY") or os.getenv("WAYLAND_SOCKET"):
+    # macOS can validate the launcher and its lock with real Unix sockets,
+    # while Linux also tests the kernel's resolution of the inherited FD.
+    if sys.platform != "linux":
+        def fixture_identity(_fd):
+            if path := os.getenv("TEST_WAYLAND_SOCKET_PATH"):
+                return native_run.wayland_path_identity(Path(path))
+            raise OSError("cannot identify the inherited Wayland compositor socket")
+
+        native_run.inherited_wayland_identity = fixture_identity
     native_run.sys.platform = "linux"
     native_run.WAYLAND_LOCK_DIR = lock.parent
 else:
@@ -35,6 +45,7 @@ import os
 from pathlib import Path
 import signal
 import socket
+import struct
 import subprocess
 import sys
 
@@ -78,6 +89,40 @@ signal.signal(signal.SIGTERM, stop)
 Path(os.environ["TEST_READY"]).write_text(str(child.pid))
 signal.pause()
 """
+
+
+class WaylandDiagnosticsTests(unittest.TestCase):
+    def test_resolves_accepted_and_pending_clients_to_the_same_socket(self):
+        def message(kind, body):
+            return struct.pack("=IHHII", 16 + len(body), kind, 0, 1, 0) + body
+
+        def record(inode, *attrs):
+            body = struct.pack("=BBBBIII", socket.AF_UNIX, socket.SOCK_STREAM, 1, 0, inode, 0, 0)
+            for kind, values in attrs:
+                size = 4 + len(values) * 4
+                body += struct.pack("=HH" + "I" * len(values), size, kind, *values)
+            return message(20, body)
+
+        client, peer = socket.socketpair()
+        with client, peer:
+            inode = os.fstat(client.fileno()).st_ino & 0xFFFFFFFF
+            accepted = inode + 1
+            listener = inode + 2
+            identity = (97, 42)
+            done = message(3, struct.pack("=I", 0))
+            accepted_records = record(inode, (2, (accepted,))) + record(accepted, (1, identity))
+            pending_records = record(inode, (2, (0,))) + record(listener, (1, identity), (3, (inode,)))
+
+            for records in (accepted_records, pending_records):
+                with self.subTest(records=records):
+                    netlink = MagicMock()
+                    netlink.recvmsg.side_effect = [(records, [], 0, (0, 0)), (done, [], 0, (0, 0))]
+                    with (
+                        patch.object(socket, "AF_NETLINK", 16, create=True),
+                        patch.object(socket, "socket", return_value=netlink),
+                    ):
+                        netlink.__enter__.return_value = netlink
+                        self.assertEqual(native_run.inherited_wayland_identity(client.fileno()), identity)
 
 
 class LauncherTests(unittest.TestCase):
@@ -193,13 +238,21 @@ class LauncherTests(unittest.TestCase):
         env = {**self.env, "WAYLAND_DISPLAY": str(runtime / "wayland-1")}
         for key in ("DISPLAY", "WAYLAND_SOCKET", "XDG_RUNTIME_DIR"):
             env.pop(key, None)
-        self.launch("hold", env={**env, "XDG_RUNTIME_DIR": str(runtime)})
-        self.wait_for_game()
-        self.assert_result(self.launch("success", env=env), 75, "busy")
+        with socket.socket(socket.AF_UNIX) as listener:
+            listener.bind(env["WAYLAND_DISPLAY"])
+            listener.listen()
+            self.launch("hold", env={**env, "XDG_RUNTIME_DIR": str(runtime)})
+            self.wait_for_game()
+            self.assert_result(self.launch("success", env=env), 75, "busy")
 
     def test_preconnected_wayland_sockets_share_the_compositor_lock(self):
         peer = str(self.directory / "wayland-0")
-        env = {**self.env, "XDG_RUNTIME_DIR": str(self.directory), "WAYLAND_DISPLAY": "wayland-0"}
+        env = {
+            **self.env,
+            "XDG_RUNTIME_DIR": str(self.directory),
+            "WAYLAND_DISPLAY": "wayland-0",
+            "TEST_WAYLAND_SOCKET_PATH": peer,
+        }
         env.pop("DISPLAY", None)
         with (
             socket.socket(socket.AF_UNIX) as listener,
@@ -243,7 +296,12 @@ class LauncherTests(unittest.TestCase):
 
         peer = "wayland-0"
         socket_path = runtime / peer
-        env = {**self.env, "XDG_RUNTIME_DIR": str(runtime), "WAYLAND_DISPLAY": peer}
+        env = {
+            **self.env,
+            "XDG_RUNTIME_DIR": str(runtime),
+            "WAYLAND_DISPLAY": peer,
+            "TEST_WAYLAND_SOCKET_PATH": str(socket_path),
+        }
         env.pop("DISPLAY", None)
         with (
             socket.socket(socket.AF_UNIX) as listener,
@@ -259,6 +317,9 @@ class LauncherTests(unittest.TestCase):
             listener.listen()
             first.connect(str(socket_path))
             second.connect(str(socket_path))
+            # Use an accepted first connection and a queued second connection.
+            accepted, _ = listener.accept()
+            self.addCleanup(accepted.close)
 
             active = self.launch(
                 "hold",
@@ -267,18 +328,22 @@ class LauncherTests(unittest.TestCase):
                 cwd=first_checkout,
             )
             self.wait_for_game()
-            contender = self.launch(
-                "success",
-                env={
-                    **env,
-                    "WAYLAND_DISPLAY": "wayland-1",
-                    "WAYLAND_SOCKET": str(second.fileno()),
-                    "TEST_WAYLAND_PEER": peer,
-                },
-                pass_fds=(second.fileno(),),
-                cwd=second_checkout,
-            )
-            self.assert_result(contender, 75, "busy")
+            for runtime_dir in (str(runtime), None, str(second_checkout)):
+                with self.subTest(runtime_dir=runtime_dir):
+                    contender_env = {
+                        **env,
+                        "WAYLAND_DISPLAY": "wayland-1",
+                        "WAYLAND_SOCKET": str(second.fileno()),
+                        "TEST_WAYLAND_PEER": peer,
+                    }
+                    if runtime_dir is None:
+                        del contender_env["XDG_RUNTIME_DIR"]
+                    else:
+                        contender_env["XDG_RUNTIME_DIR"] = runtime_dir
+                    contender = self.launch(
+                        "success", env=contender_env, pass_fds=(second.fileno(),), cwd=second_checkout
+                    )
+                    self.assert_result(contender, 75, "busy")
 
             for display in (peer, str(socket_path)):
                 with self.subTest(direct_display=display):
@@ -290,8 +355,17 @@ class LauncherTests(unittest.TestCase):
             self.assert_result(active, 128 + signal.SIGTERM, "window title")
             self.assert_result(self.launch("success", env=env, cwd=second_checkout), 0, "smoke passed")
 
+    def test_unidentified_inherited_connection_fails_before_launch(self):
+        client, peer = socket.socketpair()
+        with client, peer:
+            env = {**self.env, "WAYLAND_SOCKET": str(client.fileno())}
+            result = self.launch("success", env=env, pass_fds=(client.fileno(),))
+            self.assert_result(result, 1, "launch failed: cannot lock the inherited Wayland connection")
+
     def test_linux_session_keys_follow_the_backend(self):
         with (
+            socket.socket(socket.AF_UNIX) as first,
+            socket.socket(socket.AF_UNIX) as second,
             patch.object(native_run.sys, "platform", "linux"),
             patch.object(Path, "is_dir", return_value=False),
             patch.dict(os.environ, {"XDG_RUNTIME_DIR": str(self.directory), "DISPLAY": ":7"}, clear=True),
@@ -299,6 +373,8 @@ class LauncherTests(unittest.TestCase):
             self.assertEqual(native_run.graphical_session()[2], self.directory / "breakout-display-_7.lock")
             os.environ["DISPLAY"] = ":8"
             self.assertEqual(native_run.graphical_session()[2], self.directory / "breakout-display-_8.lock")
+            first.bind(str(self.directory / "wayland-1"))
+            second.bind(str(self.directory / "wayland-2"))
             os.environ["WAYLAND_DISPLAY"] = "wayland-1"
             backend, _, lock = native_run.graphical_session()
             self.assertEqual(backend, "Wayland")
