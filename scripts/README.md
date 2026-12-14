@@ -1,28 +1,48 @@
 # Agent scripts
 
-## Running the native game: `native-run.sh`
+## Linux desktop QA
 
-Every agent runs the desktop build **only** through this script, never with a bare `cargo run`. The whole agent team shares one X display (WSLg `DISPLAY=:0`). Before this script, concurrent runs from different roles drove and killed each other's windows, and left orphaned `sim` processes (sim-x2s).
+Use `scripts/native-run.sh` for Linux desktop QA on Wayland or X11. It requires
+Python 3 and a graphical login session. For macOS desktop play, run `cargo run`
+from the project directory.
+Build first so the smoke timeout covers game startup with a warm Cargo build.
 
 ```bash
-scripts/native-run.sh --label <issue-id>              # fail fast if the display is busy
-scripts/native-run.sh --label <issue-id> --wait 120   # or wait up to 120 s for it
-scripts/native-run.sh --label <issue-id> -- --release # extra args go to cargo run
+cargo build
+scripts/native-run.sh --label <issue-id> --smoke
 ```
 
-What the script does:
+Smoke mode waits for the main menu, activates its Start button, and exits
+after the game reports that a level started. On native Wayland, the smoke
+works with `DISPLAY` unset. The launcher prints a pass line when
+all milestones are reached and the game exits successfully. A failure reports
+the phase and exits nonzero. A timeout exits 124. The default smoke timeout
+is 120 seconds from Cargo launch, configurable with `--timeout <seconds>`.
 
-- **Exclusive display.** It holds a `flock` on `${XDG_RUNTIME_DIR:-/tmp}/breakout-display-<DISPLAY>.lock` for the whole run. If another agent holds it, the script exits with **75** and names the holder:
-  `native-run: display :0 busy: tester@tester (sim-rdl.2) pid 1234 since 23:10:05`
-  A duplicate role instance gets this refusal instead of silently cross-talking.
-- **Unique window.** The window is titled `Breakout [<actor> <label>]` (`$AGENT_ACTOR`, or `user@worktree`). The game reads the title from `BREAKOUT_WINDOW_TITLE`, native only. The script prints:
-  ```
-  native-run: window title: Breakout [tester@tester sim-rdl.2]
-  native-run: window id: 8388610
-  ```
-- **Clean teardown.** The game runs in its own process group. Closing the window, Ctrl-C (exit 130), SIGTERM (143) or `timeout` (124) kills the whole group and releases the lock. Afterwards `pgrep -x sim` is empty.
+Omit `--smoke` to drive the game interactively.
 
-## Driving and screenshotting
+```bash
+scripts/native-run.sh --label <issue-id>
+scripts/native-run.sh --label <issue-id> --wait 120
+scripts/native-run.sh --label <issue-id> -- --release
+```
+
+- The launcher locks the graphical session for the run. X11 uses `DISPLAY`
+  across runtime directories, so separate displays can run concurrently.
+  Wayland uses the compositor socket. If the launcher cannot identify the
+  compositor behind an inherited `WAYLAND_SOCKET`, it exits before starting
+  Cargo. Unset `WAYLAND_SOCKET` and point `WAYLAND_DISPLAY` at a reachable
+  compositor to retry.
+  A busy session exits 75 and names its holder. `--wait` bounds how long the
+  launcher waits for that lock.
+- The window title is `Breakout [<actor> <label>]`, using `AGENT_ACTOR` or
+  `user@worktree`. In interactive X11 sessions, the launcher also prints
+  `native-run: window id: <id>` when `xdotool` finds that window.
+- The launcher puts Cargo and the game in their own process group. It stops
+  the group before releasing the session lock on success, failure, terminal
+  hangup (129), Ctrl-C (130), or SIGTERM (143).
+
+## Driving and screenshotting on X11
 
 Always target the **printed window id**. Never search for a window named plain "Breakout": another agent's window may match.
 
@@ -40,7 +60,11 @@ WSLg has no EWMH window manager, so `wmctrl -l` / `wmctrl -c` don't work there, 
 
 ## Who launches the game
 
-Only the **tester** runs the native game, and only through `native-run.sh`. The **coder** does not launch it: its checks are `cargo build`, `cargo clippy`, `cargo test` and `trunk build`. The one exception is verifying changes to this tooling, and then only through `native-run.sh`.
+The **tester** runs Linux desktop smoke checks when the issue calls for Linux
+native behavior and checks docs-only changes against their acceptance criteria
+without launching the game.
+The **coder** runs `cargo build`, `cargo clippy`, `cargo test` and
+`trunk build`, and can use the launcher on Linux to verify changes to it.
 
 ## Merging a finished PR: `pr-merge`
 

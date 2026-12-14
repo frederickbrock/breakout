@@ -9,10 +9,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - Web build (primary/default distribution target): `trunk build` (output in `dist/`, which is
   git-ignored; CI builds its own for GitHub Pages)
 - Web dev server: `trunk serve` then open the shown localhost URL (default http://localhost:8080)
-- Native desktop dev loop (secondary): `cargo run` for a human. **Agents** use
-  `scripts/native-run.sh --label <issue-id>` instead: it takes an exclusive lock on the shared
-  X display, gives the window a unique title (`BREAKOUT_WINDOW_TITLE`, native only), prints
-  the window id to drive by, and tears the process group down on exit. See `scripts/README.md`.
+- Native desktop dev loop (secondary) uses `cargo run`, including on macOS.
+  For Linux desktop QA, use `scripts/native-run.sh --label <issue-id>` and add
+  `--smoke` to start a level automatically and exit. The launcher locks the
+  graphical session and labels the window. In interactive X11 sessions it can
+  also print the scoped window ID. See `scripts/README.md`.
 - Native release build: `cargo build --release`
 - One-time setup for the web build: `rustup target add wasm32-unknown-unknown` and `cargo install --locked trunk`
 
@@ -37,6 +38,7 @@ One line per file; each module's details live in its own `//!` doc comment.
 - `src/world.rs` — the 1920×1080 world, the centred playfield well, `GAME_SCALE` and the walls.
 - `src/frame.rs` — `FramePlugin`: the global steel frame in the two side panels (coded, skinned by `frame_left`/`frame_right`).
 - `src/view.rs` — `ViewPlugin`: the camera that fits the world to the window, and `UiScale`.
+- `src/native_smoke.rs` — the opt-in desktop smoke check activates Start and exits when a level starts.
 - `src/web_splash.rs` — `WebSplashPlugin`: tells the web page's loading splash (`index.html`, `web/loader.js`) the menu is drawn.
 - `src/game_state.rs` — `AppState` / `PlayState` state machine, `GameOutcome` and the physics clock.
 - `src/run.rs` — starting and ending a run, `Score` / `Lives`, `RestartGame` and the HUD.
@@ -149,11 +151,9 @@ One line per file; each module's details live in its own `//!` doc comment.
   system in one module (e.g. Super-Sizer's paddle-width recompute) declare `.before(...)`/
   `.after(...)` relative to core systems in another module, without `main.rs` manually
   interleaving individual power-up systems into its own `Update` chain.
-- `main.rs::main()` sets `WAYLAND_DISPLAY` to an empty string before building the `App` —
-  this is a deliberate WSLg workaround (Wayland + the llvmpipe software renderer hit a
-  surface-lost bug on this setup; forcing winit onto X11 fixes it), not dead code to clean
-  up. It is now compiled out on wasm via `#[cfg(not(target_arch = "wasm32"))]` — the
-  workaround is desktop-only and irrelevant in the browser.
+- On WSLg, if an X display is available, `main.rs::main()` clears winit's
+  Wayland environment before initializing the app. This keeps the X11 workaround
+  for the llvmpipe surface-lost bug on WSLg and lets other Linux setups use Wayland.
 - **wasm enablement is entirely target-gated Cargo.toml / cargo config**, with no gameplay
   logic changes: on `wasm32` avian2d drops its default `parallel` feature (rayon +
   `bevy/multi_threaded` do not build for the browser), bevy gains the `webgl2` renderer

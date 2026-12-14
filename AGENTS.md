@@ -6,7 +6,7 @@ Rust + Bevy 0.19 + Avian2D, one crate (`sim`). Web build (trunk) is primary, nat
 - Build: `cargo build`; web: `trunk build`
 - Test: `cargo test` (headless ECS tests)
 - Lint: `cargo clippy --all-targets -- -D warnings`
-- Run natively as an agent: `scripts/native-run.sh --label <issue-id>`, never a bare `cargo run`
+- Linux desktop QA uses `scripts/native-run.sh --label <issue-id>`. On macOS, launch the game directly with `cargo run`.
 
 ## The agent team
 

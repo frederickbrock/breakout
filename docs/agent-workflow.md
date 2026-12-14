@@ -192,6 +192,14 @@ stateDiagram-v2
     prstage --> [*]: merged (you, or auto)
 ```
 
+When an issue requires Linux desktop QA, the tester builds with `cargo build`
+and runs `scripts/native-run.sh --label <issue-id> --smoke` on the required
+Linux backends. The same command exercises the menu and level startup on
+X11 and Wayland. To launch the game on macOS, use `cargo run` from a graphical
+login session. For docs-only changes, the tester verifies the issue's
+acceptance criteria without launching the game. See
+[scripts/README.md](../scripts/README.md) for interactive Linux QA.
+
 **Fewer bounces** (sim-ikx.4). On 2026-10-04, 23 of 30 bounces were master
 conflicts that appeared while a PR waited in review, test or pr. Four rules
 keep them rare and cheap:

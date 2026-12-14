@@ -31,6 +31,9 @@ mod main_menu;
 mod pause;
 mod settings;
 
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use main_menu::StartButton;
+
 use bevy::prelude::*;
 use bevy::state::state::FreelyMutableState;
 

@@ -10,9 +10,8 @@
 //!
 //! The native window opens at [`WINDOW_START_WIDTH`]×[`WINDOW_START_HEIGHT`]
 //! (1280×720) and is resizable; the world scales to fit (see [`crate::view`]).
-//! `main` sets `WAYLAND_DISPLAY` to an empty string first: a deliberate WSLg
-//! workaround (Wayland plus the llvmpipe software renderer hits a
-//! surface-lost bug; X11 works), compiled out on wasm.
+//! On WSLg, `main` prefers X11 when available to avoid a surface-lost bug
+//! with Wayland and the llvmpipe software renderer.
 
 mod ball;
 mod bricks;
@@ -24,6 +23,8 @@ mod frame;
 mod game_state;
 mod levels;
 mod menu;
+#[cfg(not(target_arch = "wasm32"))]
+mod native_smoke;
 mod paddle;
 mod parallax;
 mod particles;
@@ -60,17 +61,27 @@ use world::{setup_level, GAME_SCALE};
 const WINDOW_START_WIDTH: u32 = 1280;
 const WINDOW_START_HEIGHT: u32 = 720;
 
-fn main() {
-    // WSLg's Wayland compositor combined with the llvmpipe software Vulkan
-    // renderer hits a surface-lost bug on window creation here. X11 (also
-    // provided by WSLg) works reliably, and an empty value is treated the
-    // same as unset by winit's backend auto-detection.
-    // SAFETY: called at the very start of main, before any other thread
-    // could read the environment.
-    #[cfg(not(target_arch = "wasm32"))]
-    unsafe {
-        std::env::set_var("WAYLAND_DISPLAY", "");
+fn main() -> AppExit {
+    // Restrict the llvmpipe workaround to WSLg with an available X display.
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("DISPLAY").is_some_and(|display| !display.is_empty())
+        && std::path::Path::new("/mnt/wslg").is_dir()
+    {
+        // SAFETY: this runs before Bevy starts any threads.
+        unsafe {
+            std::env::remove_var("WAYLAND_DISPLAY");
+            std::env::remove_var("WAYLAND_SOCKET");
+        }
     }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    let smoke = match native_smoke::NativeSmokePlugin::from_env() {
+        Ok(smoke) => smoke,
+        Err(error) => {
+            eprintln!("native smoke: could not report launch: {error}");
+            return AppExit::error();
+        }
+    };
 
     let mut app = App::new();
     app.add_plugins(
@@ -104,7 +115,11 @@ fn main() {
     .add_plugins(particles::ParticlesPlugin)
     .insert_resource(ClearColor(theme::VOID));
     add_game(&mut app);
-    app.run();
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(smoke) = smoke {
+        app.add_plugins(smoke);
+    }
+    app.run()
 }
 
 /// Env var `scripts/native-run.sh` sets so each agent's window has a unique,
