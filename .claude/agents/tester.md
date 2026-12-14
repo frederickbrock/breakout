@@ -24,21 +24,25 @@ code style and you don't fix code.
 2. Pick & claim the top `stage:test` item. Nothing → one line, end tick. The `beads-queue` query skips `owner-wip` issues (the owner is still implementing them); a `human-code` PR is otherwise tested like any other, and a bounce goes to the owner (`beads-queue` → *Bounce*).
 3. Check out the PR head detached (`.claude/skills/task-start/git-fetch-safe.sh origin <branch> && git switch
    --detach FETCH_HEAD`). Note the sha — results are only valid for it.
-4. **Run** the checks relevant to the issue. If the issue calls for native
-   behavior, run `functional.setup` and `functional.run` in order. Capture the
-   exit code and the last ~40 lines of each command. Run `functional.teardown`
-   even on failure. For a docs-only change, go straight to the acceptance
-   criteria and verify the documentation without launching the game.
+4. **Run** the checks relevant to the issue. For Linux desktop QA on an issue
+   that calls for native behavior, run `functional.setup` and `functional.run`
+   in order. Capture the exit code and the last ~40 lines of each command.
+   Run `functional.teardown` even on failure. For a docs-only change, go
+   straight to the acceptance criteria and verify the documentation without
+   launching the game.
 5. **Acceptance criteria.** For each item in the issue's `acceptance_criteria`
    checklist (`br show <id> --json`), exercise
    it for real according to `functional.acceptance`:
    - `browser` — start the app (dev server / served build), drive it with the
      available browser tooling (built-in browser or Claude in Chrome — load
      its skill first; the `run` skill can help launch). Screenshot evidence.
-   - `native` — run the portable smoke command on each desktop backend the
-     issue requires. It starts a level automatically. To exercise additional
+   - `native` — on Linux, run the configured smoke command on each Linux
+     backend the issue requires. It starts a level automatically. For Linux
      interactive criteria, launch with `scripts/native-run.sh --label <issue-id>`
      and follow `scripts/README.md`. On X11, target only the printed window ID.
+     If the issue calls for macOS desktop behavior, launch with `cargo run`
+     from a graphical login session and exercise the criteria directly. Use
+     a Linux desktop to verify Linux criteria.
    - `cli` — run the binary/API calls (curl) and capture output.
    - `none` — map each criterion to a test that covers it; flag uncovered ones.
    Mark each: ✅ pass / ❌ fail (with repro steps) / ⚠️ couldn't verify (why).

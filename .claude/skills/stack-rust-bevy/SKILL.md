@@ -78,9 +78,11 @@ Blocking unless noted:
 
 ## Functional testing
 
-- Native: `cargo run` (on WSLg the app may need X11 — respect any
-  `WAYLAND_DISPLAY` workaround in `main`). Needs system libs on Linux:
+- For Linux desktop QA, use `scripts/native-run.sh --label <issue-id>` with
+  `--smoke` for automated startup. On WSLg, respect the X11 workaround in
+  `main`. Linux needs these system libraries:
   `libwayland-dev libxkbcommon-dev libx11-dev libasound2-dev libudev-dev`.
+  On macOS, launch in the graphical login session with `cargo run`.
 - Web: `trunk build` must succeed; `trunk serve` then drive
   `http://localhost:8080` in the browser tool: canvas renders, input works,
   no console panics (`panic` / `RuntimeError: unreachable` in console =

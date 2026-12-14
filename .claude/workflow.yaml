@@ -18,15 +18,17 @@ checks:                        # coder must pass all before opening/updating a P
   - cargo test
   - trunk build
 functional:
+  # Run setup, run and teardown only for Linux desktop QA when the issue
+  # requires native behavior. On macOS, use cargo run for desktop play.
   setup: []
-  run:                         # run for issues that need native behavior exercised
+  run:
     - cargo build
     - scripts/native-run.sh --label <issue-id> --smoke
   # Docs-only issues use their acceptance criteria without launching the game.
   # For X11 interactive testing, target only the launcher's printed window ID.
   # Exit 75 means the graphical session is busy; use --wait <secs> or retry later.
   teardown: []
-  acceptance: native           # exercise issue-specific behavior on the relevant desktop backend
+  acceptance: native           # exercise issue-specific behavior using the applicable desktop workflow
 pr:
   reviewers: [frederickbrock]
   draft_first: true

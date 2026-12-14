@@ -1,9 +1,10 @@
 # Agent scripts
 
-## Running the native game
+## Linux desktop QA
 
-Agents launch the desktop build through `scripts/native-run.sh`. It requires
-Python 3 and a graphical login session on macOS or Linux (Wayland or X11).
+Use `scripts/native-run.sh` for Linux desktop QA on Wayland or X11. It requires
+Python 3 and a graphical login session. For macOS desktop play, run `cargo run`
+from the project directory.
 Build first so the smoke timeout covers game startup with a warm Cargo build.
 
 ```bash
@@ -12,8 +13,8 @@ scripts/native-run.sh --label <issue-id> --smoke
 ```
 
 Smoke mode waits for the main menu, activates its Start button, and exits
-after the game reports that a level started. It works with `DISPLAY` unset on
-macOS and on Wayland without XWayland. The launcher prints a pass line when
+after the game reports that a level started. On native Wayland, the smoke
+works with `DISPLAY` unset. The launcher prints a pass line when
 all milestones are reached and the game exits successfully. A failure reports
 the phase and exits nonzero. A timeout exits 124. The default smoke timeout
 is 120 seconds from Cargo launch, configurable with `--timeout <seconds>`.
@@ -28,10 +29,10 @@ scripts/native-run.sh --label <issue-id> -- --release
 
 - The launcher locks the graphical session for the run. X11 uses `DISPLAY`
   across runtime directories, so separate displays can run concurrently.
-  Wayland uses the compositor socket, and macOS uses the graphical login
-  session. If Linux cannot identify the compositor behind an inherited
-  `WAYLAND_SOCKET`, the launcher exits before starting Cargo. In that case,
-  unset `WAYLAND_SOCKET` and use a reachable compositor with `WAYLAND_DISPLAY`.
+  Wayland uses the compositor socket. If the launcher cannot identify the
+  compositor behind an inherited `WAYLAND_SOCKET`, it exits before starting
+  Cargo. Unset `WAYLAND_SOCKET` and point `WAYLAND_DISPLAY` at a reachable
+  compositor to retry.
   A busy session exits 75 and names its holder. `--wait` bounds how long the
   launcher waits for that lock.
 - The window title is `Breakout [<actor> <label>]`, using `AGENT_ACTOR` or
@@ -59,10 +60,11 @@ WSLg has no EWMH window manager, so `wmctrl -l` / `wmctrl -c` don't work there, 
 
 ## Who launches the game
 
-The **tester** runs native smoke checks when the issue calls for native
-behavior and checks docs-only changes against their acceptance criteria.
+The **tester** runs Linux desktop smoke checks when the issue calls for Linux
+native behavior and checks docs-only changes against their acceptance criteria
+without launching the game.
 The **coder** runs `cargo build`, `cargo clippy`, `cargo test` and
-`trunk build`, and uses the launcher to verify changes to the launcher itself.
+`trunk build`, and can use the launcher on Linux to verify changes to it.
 
 ## Merging a finished PR: `pr-merge`
 

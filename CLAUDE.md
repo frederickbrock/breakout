@@ -9,11 +9,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - Web build (primary/default distribution target): `trunk build` (output in `dist/`, which is
   git-ignored; CI builds its own for GitHub Pages)
 - Web dev server: `trunk serve` then open the shown localhost URL (default http://localhost:8080)
-- Native desktop dev loop (secondary): `cargo run` for a human. **Agents** use
-  `scripts/native-run.sh --label <issue-id>`, or add `--smoke` to start a level
-  automatically and exit. The launcher locks the graphical session and labels
-  the window. In interactive X11 sessions it can also print the scoped window ID.
-  See `scripts/README.md`.
+- Native desktop dev loop (secondary) uses `cargo run`, including on macOS.
+  For Linux desktop QA, use `scripts/native-run.sh --label <issue-id>` and add
+  `--smoke` to start a level automatically and exit. The launcher locks the
+  graphical session and labels the window. In interactive X11 sessions it can
+  also print the scoped window ID. See `scripts/README.md`.
 - Native release build: `cargo build --release`
 - One-time setup for the web build: `rustup target add wasm32-unknown-unknown` and `cargo install --locked trunk`
 
