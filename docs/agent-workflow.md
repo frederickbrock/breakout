@@ -337,8 +337,9 @@ br list -l needs-human                 # things waiting on you
 **Web smoke test.** CI's `web-smoke` job loads the built site in headless
 Chromium. It checks that the game reaches the menu and starts a level with no
 console errors, panics or failed requests, and Pages only deploys if it
-passes. The tester runs the same check locally with `scripts/web-smoke.sh`
-(see `scripts/README.md`); it isn't a required check yet.
+passes. The `master` branch requires `web-smoke` alongside `native` and
+`web`. The tester runs the same check locally with `scripts/web-smoke.sh`
+(see `scripts/README.md`).
 
 **Where the agents live.** The code team's agents (pm, coder, reviewer,
 tester, pr-manager, analyst, planner, executor, spec-reviewer, orchestrator,

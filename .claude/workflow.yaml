@@ -7,7 +7,7 @@ gates:
   spec_approval: true          # always true
   findings_to_human: false     # reviewer/tester ask the user before bouncing
   approve_before_test: false         # reviewer pass → stage:test without asking (user, 2026-12-04)
-  merge: auto                  # human | auto  (master protection: no required review; required checks native + web, test once green)
+  merge: auto                  # human | auto  (master protection: no required review; required checks native + web + web-smoke, test once green)
 max_bounces: 2
 beads:
   sync_commit: trunk-direct    # trunk-direct | pr | manual  (master is protected but the owner may push; CI skips .beads-only pushes)
