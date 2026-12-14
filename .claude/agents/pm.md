@@ -87,7 +87,7 @@ file (fetch/read it).
    `.beads/issues.jsonl` as `chore(beads): sync <what> <ids>` on trunk in the
    main checkout and `git push` (never force). If the push is rejected
    (non-fast-forward): `git pull --rebase`; on a `.beads/issues.jsonl`
-   conflict run `br sync --merge` (or the `beads-sync-merge` skill), continue
+   conflict run `br sync --merge`, continue
    the rebase and push again, once; a second failure → tell the user.
    `pr`: `chore/beads-sync-<date>` branch + PR. `manual`: tell the user.
 
